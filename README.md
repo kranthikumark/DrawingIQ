@@ -1,0 +1,256 @@
+# DrawingIQ
+
+Reads a project's legend and P&ID drawing sets, recognises symbols, tags and
+values, estimates quantities at each level, and writes a drawing-by-drawing
+project document. See the blueprint for the full design.
+
+## Status
+
+**Steps 1–7 of the implementation plan are done:** foundations, ingest and register, the
+text layer and vector primitives, the legend reader and rulebook editor, sheet extraction,
+the viewer, review queue and a sheet's document section, then the cross-sheet graph.
+
+| Works now | Next |
+|---|---|
+| Projects; upload of legend and drawing PDFs | Step 8: the full project document, drawing by drawing |
+| Page probe, drawing number from each page's stamp, register coverage | Line numbers traced through tees inside a sheet |
+| **Text read from vector strokes** via a project glyph dictionary (no OCR at decode time) | |
+| Glyph shapes named by local OCR voting; engineer names the rest in the Glyphs tab | |
+| Line numbers decoded and checked against the pack, per sheet | |
+| Geometry: pipe lines, dashed lines, instrument bubbles, dots, polygons, junctions | |
+| **Legend reader:** each symbol cropped with its name and a shape signature; code tables and brace groups | |
+| **Rulebook tab:** pack vs legend row by row with crops, symbol gallery, open questions with drawing evidence, confirm | |
+| **Sheet extraction:** instruments with tags and location, valves and fittings matched to legend symbols, valve tags linked, equipment tags, off-sheet references, valves joined to their pipes | |
+| Evaluation of line numbers, instruments and valves against a hand-checked sheet | |
+| **Sheet viewer:** deep zoom (tiles rendered from the PDF up to 600 dpi) with every item boxed | |
+| **Review queue:** accept / correct / reject with keys, audit trail in `review_events`; counts and a DOCX section from accepted items | |
+
+### The cross-sheet graph (Step 7)
+
+`pipeline/graph.py`, run by **Build the graph** (`POST /projects/{id}/graph`), shown in the **Network** tab.
+
+- **Connectors.** An off-sheet connector is a box around the other drawing's number with a square
+  end and a pointed tip. A box counts only when a stroke closes its square end, so a number written
+  between two stacked boxes goes to its own box. The tip is the other end, starting where the box
+  lines end (a flow arrow on the pipe is not a tip). The pipe is the line meeting the box on its
+  centre line, preferring one with a line number, then the longer (a short leader to a steam-trap
+  tag is not the pipe). Pipe at the tip: flow comes **in** from the other drawing; at the square
+  end: it goes **out**. The rotated `K` read as `<` is accepted.
+- **Pairing.** Connectors between two uploaded sheets are paired best-first on the same line number,
+  the same fluid and opposite directions; a last one each side pairs by elimination. Pairs become
+  `continues_to` edges from the upstream connector; connectors are `Connector` nodes.
+- **Plants.** MSM2 drawings (the register's alternate numbering: 110, 210, ... 710) reuse MSM1's line
+  numbers, so lines are kept per plant. A reference to an MSM2 utility sheet (610) that is not
+  uploaded stays a broken link and names the uploaded 600 sheet with the same title.
+- **Loops** group instruments by variable and loop number. Only flow, temperature, pressure and level
+  loops are checked for a controller and a final element; on/off valves (UV, XV, HV, BV) and DCS
+  blocks (UYC) are not.
+- **QA findings:** a different fluid under one line number (warning), size or material changing
+  along a line (info: usually a reducer or spec break), incomplete loops, connectors without a
+  partner, links to drawings not uploaded, codes the legend does not define.
+- **Tracing** a line lists its sheets in flow order from the connector pairs carrying it.
+
+**Result on the 75 Kaneka drawing sheets** (about 15 s): 1,382 connectors, direction read on 1,348.
+On 700-02 all 32 connectors are found with a direction, checked against the drawing; in a random
+sample of 24 across the project, every direction read was right. 330 connectors are paired;
+283 have no partner (mostly where the partner box on the other sheet was not found, or parallel
+supply and return lines whose line numbers sit on the neighbouring pipe), and 439 point to drawings
+not uploaded (295 of them MSM2 utility sheets). 1,281 lines (690 MSM1, 591 MSM2), 284 on more than
+one sheet. 50 loops to check, 32 complete.
+
+Not done yet: tracing line numbers through tees inside a sheet (so more valves get their line);
+pairing still misses connectors whose partner box was not read.
+
+### Review and the sheet's section (Step 6)
+
+Items are written as graph nodes with a review state. Confident ones are accepted automatically:
+a close legend match with its tag, a stroke-read instrument tag with a loop number, a line number
+that passes every legend check with nothing repaired. The rest wait in the sheet's review queue.
+Correcting an instrument tag also updates its letters and loop. Re-running extraction keeps every
+reviewed item and does not add it again. Counts and the document section use accepted items only,
+and the section states how many items are still waiting.
+
+**700-02 end to end:** 326 items; 62 waited for review. Reviewed from crops: 59 accepted, one tag
+corrected (`T-1711` → `TI-1711`), and later all 15 "Connection box" fittings rejected (they are
+off-sheet connector arrowheads; extraction now drops fittings on a connector). Also corrected
+`T-XXXX` → `XT-XXXX`. The section lists 52 process lines, 65 instruments, 102 valves by size and spec,
+28 fittings and 3 equipment items, and the 8 drawings it continues on.
+Instrument functions follow ISA-5.1 letters; RO, RD, RV, SV and PCV are named as devices.
+
+### How symbols and tags are found (Step 5)
+
+- **Valves and fittings.** CAD symbols are blocks: their strokes are plotted as consecutive, touching
+  paths. A drawing is cut into such blocks (text strokes left out) and each block is compared with
+  every legend symbol's core (the symbol without its pipe stubs), in all four rotations, mirrored
+  or not, by Hausdorff distance on sampled points. Blocks that join two symbols are split into runs
+  of consecutive paths; a junction dot or a stem is trimmed off before comparing. Composite symbols
+  (a gauge with its root valve) also report the valves inside them.
+- **Valve tags** (`1"-VB-D`, `3"-VB-D-CSO`, `VC-D-T-1711`) go to the nearest valve. A tag with no
+  matched valve beside it, next to an unexplained valve-sized drawing, marks a valve drawn unlike
+  the legend: Kaneka draws check valves as a Z, the legend as a hatched arrow. These are flagged
+  "symbol not in legend" for review.
+- **Instruments** are bubbles: round frames found as circles or around tag text, tested by casting
+  rays for the frame, then classed as local (circle), panel (circle with a bar), DCS (circle in a
+  square) or I/O (hexagon). The tag is the letters in the top half and the loop number in the
+  bottom half. When the glyph dictionary cannot read the letters (`UYC` on DCS bubbles), the bubble
+  alone is read by OCR and marked as such. Pump casings and motors have no tag inside and are skipped.
+- **Links.** Valves are joined to the pipe pieces they sit between; straight runs and in-line valves
+  carry a line-number label along. Tees and bends stop the run (the network is step 7).
+- Every item is written as a graph node with its box, source, confidence and a review state
+  (`auto` at 0.9 and above, otherwise `needs_review`) for the review queue.
+
+**Result on 700-02**, against a reference built by checking every detection by eye and scanning the
+sheet for misses (`data/gold/700-02.json`):
+
+| Measure | Result |
+|---|---|
+| Line numbers | 52 / 52, labels 59 / 59 exact |
+| Instruments found | 65 / 65, no false ones; tags exact 64 / 65 (`XT-XXXX` read as `T-XXXX`) |
+| Valves found | 102 / 102, no false ones (5 drawn-unlike-legend check valves found from their tags) |
+| First pass before tuning, for comparison | 53 instruments, 45 valves |
+
+Because the reference was built from this output plus a scan, a symbol missed by both would not show.
+
+**Across all 75 drawing sheets** (about 10 s a sheet, 12 min in all): 2,036 instruments, 4,261 valves,
+2,351 fittings, 876 equipment tags, 992 off-sheet references. Only 700-02 has a full reference; the
+checks available elsewhere:
+
+| Check | Result |
+|---|---|
+| Valve tags that found their valve | 2,590 / 2,635 (98.3%) |
+| 10 pt bubble circles read as an instrument (the rest are mostly pump casings) | 220 / 238 (92%) |
+| 710-05 by eye: untagged valves that are real valves | 53 / 53 |
+| 710-05: instruments found; of those with no loop number (a few are correct, e.g. VSM) | 78; 6 |
+
+Known weak spots: "Connection Box" matches off-sheet connector arrowheads (fittings are not yet
+scored); a valve whose last side is drawn much later than the rest is missed; only 13 of 102
+valves on 700-02 get a line number directly, because line numbers are carried along straight runs
+only (tracing through tees is step 7). Valve types come from the tag (`VB`, `VC`, ...); name them in
+the Rulebook's `valve_spec` table and re-run.
+
+### How drawing text is read (Step 3)
+
+The Kaneka sheets have no text layer: AutoCAD plotted every character as strokes.
+Each character is one path (sometimes two), in reading order, so the app:
+
+1. groups paths into text runs (horizontal or rotated) and characters,
+2. normalises each character to its run's cap height,
+3. clusters identical shapes across the project into a **glyph dictionary**,
+4. names each shape once by OCR voting on clean re-renders (RapidOCR, local),
+5. decodes every sheet by dictionary lookup. Near-identical variants (the PDF snaps
+   small text to a 0.12 pt grid) take the nearest label only when unambiguous;
+   `0`/`D`-type ties are settled by neighbouring characters and marked low confidence.
+
+**Result on 700-02**, scored against a reference checked by eye (`data/gold/700-02.json`):
+
+| Measure | Result |
+|---|---|
+| Line numbers recovered | 52 / 52 (100%) |
+| Line-number labels exactly right | 59 / 59 (100%), 0 wrong |
+| Roman temperature class (III vs IV) | 100% |
+| Full-page OCR on the same sheet, for comparison | 44 found, Roman class wrong on 15 |
+
+**Across all 76 Kaneka sheets:** 1,793 line-number labels decoded, 1,735 (96.8%) pass the
+legend checks; 97.8% of glyphs in text are named automatically; ~270 rarer shapes are
+left for the engineer in the Glyphs tab. Building the dictionary takes ~4 min; re-reading
+after label edits ~4 min. Coded fields that miss the legend are repaired only when one
+look-alike swap gives a legend code (`09` → `D9`), and the repair is shown as flagged.
+
+### How the legend is read (Step 4)
+
+Legend text mixes upper and lower case in the plotter font, so it is read by local OCR on a
+250 dpi render, cut into overlapping tiles (a line touching an inner tile edge is dropped;
+the neighbouring tile holds it whole). Code rows are then read again one crop per row.
+Look-alike slips of the font (`Mcin` → `Main`, `Retum` → `Return`, `1o0` → `100`) are
+repaired only when exactly one swap gives a known word, preferring the pack's own terms.
+Serif Roman numerals (Ⅰ–Ⅳ), which OCR misses, are read from the strokes: count the stems,
+find the V.
+
+Layout: text lines become code entries (`CODE : meaning`), codes or descriptions. Drawing
+paths that touch form one symbol; each symbol goes to the nearest description on its
+right. Drawings joined to a frame, crossing several rows or ending at their label are leader
+lines or title-block cells, not symbols. A curved brace before a word names a group of codes.
+
+**Result on the Kaneka legend sheet** (about 40 s):
+
+| | |
+|---|---|
+| Symbols found with their names | 77 (piping 44, sensor & valve 18, instrument 12, supply boundary 3) |
+| Pack symbol names found on the sheet | 65 / 65 |
+| Code tables / codes read | 7 / 90, including the 27-code "Process" fluid group |
+| Codes that match the hand-made pack | 72 of 102 pack rows; none disagree |
+| Left for the engineer | 27 process fluids with no meaning anywhere; 3 annotation codes the pack missed |
+
+The rulebook also lists codes the drawings use that the legend never defines, with counts
+and sheets: 20 valve specs (`VB-D` ×1,496), equipment tag prefixes (`P`, `T`, `R` …) and
+line-number codes (`CL`, `WR`, `S` …). Defining one there updates the pack, and the
+line-number checks use it on the next re-read. Any change to a rule reopens a confirmed pack.
+
+Results from Steps 1–2 on the Kaneka set (8 PDFs, 77 pages): every drawing page is
+identified; 74 of 103 registered drawings are present; 29 are missing, including CPG
+700-01/05/07/09 and the whole MSM2 utility series 610; 100-08 is uploaded but is not
+in the register.
+
+## Layout
+
+```
+services/core/        Python: FastAPI API, Arq worker, pipeline (one package: drawingiq)
+  src/drawingiq/
+    api/              HTTP routes and schemas
+    pipeline/         pure functions: probe, register, drawing_no, line_number,
+                      glyphs (stroke text), glyph_label (OCR voting), text_layer, geometry,
+                      legend_text + legend (legend sheets), rulebook (pack vs legend, gaps),
+                      graph (connectors across sheets, lines per plant, loops, QA)
+    evaluate.py       score line-number recovery against a reference sheet
+    packs/kaneka/     legend.json: the Kaneka legend as data
+    worker/           jobs (inline or Arq), one job per sheet
+    models.py         projects, files, sheets, register, nodes/edges with provenance
+  migrations/         Alembic
+apps/web/             Next.js app (projects, upload, sheets, coverage, glyphs, rulebook)
+docker-compose.yml    Postgres+pgvector, Redis, MinIO, api, worker, web
+```
+
+## Run locally (no Docker)
+
+This uses SQLite, local file storage, and runs jobs inside the API process.
+
+```bash
+cd services/core && uv sync && uv run alembic upgrade head
+uv run uvicorn drawingiq.api.main:app --port 8000 --reload
+```
+
+```bash
+cd apps/web && pnpm install && pnpm dev
+```
+
+Open http://localhost:3000, create a project, upload the legend PDF with the
+role "Legend / register", then upload the drawing sets.
+
+## Run with Docker
+
+```bash
+docker compose up --build
+```
+
+This runs Postgres, Redis, MinIO, the API on :8000, the worker and the web app on :3000.
+
+## Tests
+
+```bash
+cd services/core && uv run pytest
+```
+
+The end-to-end test on the real drawings reads them from outside the repo:
+
+```bash
+cd services/core && DIQ_SAMPLE_DIR=~/Documents/legends uv run pytest tests/test_kaneka_sample.py -s
+```
+
+Score line numbers, instruments and valves on the reference sheet (builds `data/glyphs.json` and
+`data/legend_symbols.json` on first run, ~4 min):
+
+```bash
+cd services/core && uv run python -m drawingiq.evaluate --pdf-dir ~/Documents/legends --gold data/gold/700-02.json
+```
+
+Client drawings and reference data are never committed: `.gitignore` excludes `*.pdf` and `data/`.

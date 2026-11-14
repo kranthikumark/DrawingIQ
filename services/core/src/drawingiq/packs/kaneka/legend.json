@@ -1,0 +1,145 @@
+{
+  "pack": "kaneka-kms",
+  "version": 1,
+  "source": "04-0 PID Numbering and Legends.pdf, page 2 (MSM1-PR-PID legend & graphical symbol), transcribed by hand",
+  "confirmed": false,
+  "drawing_number": {
+    "pattern": "KMS-PR-PID-<series:3>-<sheet:2>-<part:3>",
+    "series": {
+      "100": "Raw Material Storage",
+      "200": "1st Reaction",
+      "300": "Purification",
+      "400": "2nd Reaction & Product",
+      "500": "Waste Water & Solvent",
+      "600": "Utility",
+      "700": "CPG"
+    },
+    "alternate_series_rule": "Series x10 is the MSM2 counterpart of series x00 (e.g. 710 belongs to unit 700)"
+  },
+  "line_number": {
+    "format": "Fluid-Size-Material-TempClass-Insulation+Thickness-LineNo",
+    "example": "ACL-3\"-D1-III-C35-101001",
+    "fields": ["fluid", "size", "material", "temp_class", "insulation", "line_no"],
+    "line_no_rule": "6 digits; first 3 digits identify the originating drawing (series digit + 2-digit sheet), e.g. 702004 originates on 700-02"
+  },
+  "codes": {
+    "fluid": {
+      "ACL": null, "ALP": null, "A11": null, "A13": null, "A15": null, "A17": null,
+      "A18": null, "A21": null, "A40": null, "A41": null, "CPG": null, "CPT": null,
+      "DMS": null, "H5": null, "INH": null, "M99": null, "STA9": null, "STE": null,
+      "STA1": null, "SOL1": null, "SOL2": null, "SOL4": null, "SLP": null, "PAU": null,
+      "SAX015ALP": null, "TES": null, "TMSP": null,
+      "WS": "Waste Solvent",
+      "WW": "Wastewater",
+      "WG": "Waste Gas",
+      "TWG": "High Density Waste Gas",
+      "IA": "Instrument Air (0.6 MPaG)",
+      "NH": "High Pressure Nitrogen (0.6 MPaG)",
+      "NM": "Middle Pressure Nitrogen (0.3 MPaG)",
+      "NL": "Low Pressure Nitrogen (0.05 MPaG)",
+      "NLL": "Low Low Pressure Nitrogen (0.002 MPaG)",
+      "IW": "Industrial Water",
+      "PW": "Demineralized Water",
+      "DW": "Drinking Water",
+      "CW": "Cooling Water Supply",
+      "CWR": "Cooling Water Return",
+      "RW": "Refrigerated Water Supply",
+      "RWR": "Refrigerated Water Return",
+      "BR": "Brine",
+      "MS": "Middle Pressure Steam (0.6 MPaG)",
+      "LS": "Low Pressure Steam (0.3 MPaG)",
+      "CD": "Steam Condensate",
+      "HW": "Hot Water Supply",
+      "HWR": "Hot Water Return",
+      "HPW": "Hot Demineralized Water",
+      "FW": "Firefighting Water",
+      "FFW": "Foam Firefighting Water"
+    },
+    "fluid_group": {
+      "process": ["ACL", "ALP", "A11", "A13", "A15", "A17", "A18", "A21", "A40", "A41", "CPG", "CPT", "DMS", "H5", "INH", "M99", "STA9", "STE", "STA1", "SOL1", "SOL2", "SOL4", "SLP", "PAU", "SAX015ALP", "TES", "TMSP"]
+    },
+    "material": {
+      "A1": "Carbon steel pipe (ANSI 150 lb RF)",
+      "B1": "Galvanized carbon steel pipe (ANSI 150 lb RF)",
+      "B9": "Galvanized carbon steel pipe (atmospheric or low pressure duct)",
+      "D1": "304 stainless steel pipe (ANSI 150 lb RF)",
+      "D2": "304 stainless steel pipe (ANSI 300 lb RF)",
+      "D9": "304 stainless steel pipe (ANSI 150 lb RF)",
+      "J1": "304 stainless steel pipe (jacketed pipe) stainless / carbon steel (ANSI 150 lb RF)",
+      "Q1": "316L stainless steel pipe (ANSI 150 lb RF)"
+    },
+    "temp_class": {
+      "I": "Process fluid temperature above 100 °C",
+      "II": "Process fluid temperature between 40 and 100 °C",
+      "III": "Process fluid at ambient temperature (20 to 39 °C)",
+      "IV": "Process fluid below ambient temperature (below 20 °C)"
+    },
+    "insulation": {
+      "H": "Hot insulation",
+      "C": "Cold insulation",
+      "PP": "Personnel protection",
+      "RT": "RW trace line (10/8 Cu tube, insulation taped on branch piping)",
+      "ST": "LS trace line (8/6 Cu tube, insulation taped on branch piping)",
+      "ET": "Electric trace line",
+      "FP": "Fire proof insulation"
+    },
+    "alarm": {
+      "HH": "High/High", "H": "High", "L": "Low", "LL": "Low/Low",
+      "FC": "Fail close", "FO": "Fail open"
+    },
+    "annotation": {
+      "ANS": "Answer back",
+      "INV(AO)": "Inverter (analogue output)",
+      "INV(DOx3)": "Inverter (digital output, high, middle, low)",
+      "MR": "Electric meter relay",
+      "A/M": "Auto/Manual",
+      "INT": "Interlock",
+      "CSO": "Car seal open",
+      "CSC": "Car seal close",
+      "SC": "Sampling connection"
+    },
+    "instrument_location": {
+      "local": "Local instrument (plain circle)",
+      "control_room_panel": "Controlled by control panel in operation room (circle, solid bar)",
+      "local_panel": "Controlled by local control panel (circle, dashed bar)",
+      "dcs": "Controlled by DCS (circle in square)"
+    },
+    "io_type": {
+      "RTD": "RTD input", "DI": "Digital input", "DO": "Digital output",
+      "AI": "Analog input", "AO": "Analog output", "PI": "Pulse input",
+      "INT": "Interlock", "INTLK": "Interlock", "TH": "Thermistor on canned pump"
+    }
+  },
+  "symbols": {
+    "piping": [
+      "Main process line", "Process line, utility line, insulation line", "Existing line",
+      "Unit facility inside boundary", "Gate valve, ball valve, globe valve", "Check valve",
+      "Diaphragm valve", "Butterfly valve", "Damper", "Three-way valve", "Needle valve",
+      "Flush valve", "Vortex breaker", "Safety valve (SV), relief valve (RV)", "Rupture disk",
+      "Breather valve (with flame arrester)", "Pressure control valve (internal pressure induced)",
+      "Pressure control valve (external pressure induced)", "Flange connection", "Blind flange",
+      "Clamp (ferrule) connection", "Restriction orifice", "Reducer", "Spectacle pass partition plate",
+      "Insert plate", "Earth reel", "Flexible hose", "Expansion joint", "Strainer (bucket type)",
+      "Strainer (Y type)", "Line mixer", "Lantern ring", "Sight glass", "Hot water generator",
+      "Steam trap, air trap", "Quick coupling", "Screwed cap", "Flame arrester", "Angle valve",
+      "Connection box", "Inclination line (1/100)", "Ball tap", "Car seal (open)", "Thermal insulated tank"
+    ],
+    "sensor_valve": [
+      "Electric wiring", "Capillary tube", "Control pneumatic line", "Inner connection of DCS (software interface)",
+      "Control valve", "On-off valve (butterfly type)", "On-off valve (ball type)", "On-off valve (diaphragm type)",
+      "On-off valve (three-way ball type)", "Antiretentive valve", "Pressure gauge (Bourdon type)",
+      "Pressure gauge (diaphragm type)", "Area flow meter", "Electro-magnetic flow meter", "Mass flow meter",
+      "Vortex flow meter", "Orifice flow meter", "Flow switch"
+    ],
+    "supply_boundary": ["Owner supply", "By vendor", "With equipment (W/E)"]
+  },
+  "gaps": [
+    {"id": "process-fluid-meanings", "text": "The 27 process fluid symbols (ACL, M99, CPG, ...) are listed without meanings."},
+    {"id": "valve-codes", "text": "Valve spec codes seen on drawings (VB-D, VF-A, VC-D) are not defined in the legend."},
+    {"id": "equipment-prefixes", "text": "Equipment tag prefixes (T-, P-, R-, E-, ...) are not defined in the legend."},
+    {"id": "jacketed-lines", "text": "Jacketed line format (e.g. M99/RW-2\"/3\"-J1-IV-C35-702008) is not described in the legend."},
+    {"id": "no-insulation", "text": "The legend does not say how an uninsulated line is written (field omitted or a placeholder)."},
+    {"id": "d1-d9", "text": "D1 and D9 have the same description (304 SS, ANSI 150 lb RF); the difference is not stated."},
+    {"id": "7x0-origin", "text": "Line-number origin digits do not distinguish series 700 from its MSM2 counterpart 710."}
+  ]
+}
