@@ -34,7 +34,8 @@ def test_summary_uses_accepted_items_only():
     s = summarise(NODES, PACK)
     assert s["counts"] == {"line_numbers": 1, "instruments": 2, "valves": 3, "fittings": 0, "equipment": 1,
                            "references": 0}
-    assert s["review"] == {"accepted": 8, "pending": 1, "rejected": 1, "pending_by_type": {"Instrument": 1}}
+    assert s["review"] == {"accepted": 8, "pending": 1, "rejected": 1, "pending_by_type": {"Instrument": 1},
+                           "pending_equipment_tags": 0}
     assert s["line_numbers"][0]["fluid_meaning"] == "Low Pressure Nitrogen" and s["line_numbers"][0]["labels"] == 2
     assert {(v["size"], v["spec"], v["type"], v["count"]) for v in s["valves"]} == {
         ('1"', "VB-D", "Gate Valve", 2), ('2"', "VC-D", "Check valve", 1)}

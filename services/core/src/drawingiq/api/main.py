@@ -882,3 +882,22 @@ def project_document(project_id: uuid.UUID, db: DB):
     name = safe_filename(f"{p.name} P&ID project document {stamp}".strip()) + ".docx"
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------------------------------------------------------- step 9: Excel registers
+
+@app.get("/projects/{project_id}/registers.xlsx")
+def project_registers(project_id: uuid.UUID, db: DB):
+    """Line list, equipment, instruments, valves, I/O estimate, take-off, interfaces and QA log.
+
+    Written with the project document (POST /projects/{id}/document)."""
+    from drawingiq.pipeline.report import safe_filename
+
+    p = _project(db, project_id)
+    data = get_storage().get_optional(tasks.document_key(p.id, "registers.xlsx"))
+    if data is None:
+        raise HTTPException(404, "the registers have not been written yet: write the project document")
+    stamp = ((p.document_report or {}).get("generated") or "")[:10]
+    name = safe_filename(f"{p.name} P&ID registers {stamp}".strip()) + ".xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

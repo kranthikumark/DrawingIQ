@@ -1,6 +1,6 @@
 "use client";
 
-// Step 8 UI: write the drawing-by-drawing project document and download it.
+// Steps 8 and 9 UI: write the project document and the Excel registers, and download them.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ProjectSummary } from "@/lib/api";
@@ -20,11 +20,11 @@ export function DocumentBar({ project }: { project: ProjectSummary }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-3 text-sm">
       <div className="min-w-0 flex-1">
-        <p className="font-medium">Project document</p>
+        <p className="font-medium">Project document and registers</p>
         <p className="text-muted">
           {!ready && status === "idle" && "Needs symbols and tags to be found first."}
           {ready && status === "idle" &&
-            "Not written yet. A Word document, drawing by drawing, from accepted items and the cross-sheet graph."}
+            "Not written yet. A Word document, drawing by drawing, and Excel registers (lines, equipment, instruments, valves, take-off)."}
           {running && "Writing the document… (about 15 s)"}
           {status === "failed" && <span className="text-bad">Failed: {r?.error}</span>}
           {status === "done" && r && (
@@ -43,7 +43,15 @@ export function DocumentBar({ project }: { project: ProjectSummary }) {
             href={api.projectDocument(project.id)}
             className="rounded border border-ink px-3 py-2 font-medium text-ink hover:bg-paper"
           >
-            Download .docx
+            Document .docx
+          </a>
+        )}
+        {status === "done" && r?.registers && (
+          <a
+            href={api.projectRegisters(project.id)}
+            className="rounded border border-ink px-3 py-2 font-medium text-ink hover:bg-paper"
+          >
+            Registers .xlsx
           </a>
         )}
         <button

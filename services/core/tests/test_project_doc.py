@@ -111,3 +111,41 @@ def test_docx_has_every_part_and_a_safety_statement():
     text = "\n".join(p.text for p in d.paragraphs)
     assert P.SAFETY_NOTE in text
     assert "It receives RW from 600-07-002. It sends a line of unread fluid to 600-07-002." in text
+
+
+# ---------------------------------------------------------------- step 9: Excel registers
+
+def test_io_estimate_from_tag_function():
+    from drawingiq.pipeline.registers import io_estimate
+
+    assert [io_estimate(x) for x in ("PT", "PDT", "TE", "PV", "UV", "XV", "LS", "PIC", "PG", "")] == [
+        "AI", "AI", "RTD", "AO", "DO", "DO", "DI", None, None, None]
+
+
+def test_registers_list_pending_items_and_one_equipment_row_per_tag():
+    from drawingiq.pipeline.registers import register_rows
+
+    sheets = [dict(SHEETS[0], nodes=SHEETS[0]["nodes"] + [node("Equipment", "T-1711", "needs_review", prefix="T"),
+                                                          node("Equipment", "P-9", "needs_review", prefix="P")]),
+              SHEETS[1]]
+    regs = register_rows(facts(), sheets, PACK)
+    head, rows = regs["Equipment"]
+    assert [dict(zip(head, r)) for r in rows] == [
+        {"Tag": "P-9", "Prefix": "P", "Type": "", "Drawing": "700-02-001", "Plant": "MSM1", "Labels": 1, "Review": "pending"},
+        {"Tag": "T-1711", "Prefix": "T", "Type": "", "Drawing": "700-02-001", "Plant": "MSM1", "Labels": 2,
+         "Review": "accepted"}]
+    head, rows = regs["Instruments"]
+    assert {(r[0], r[head.index("Review")]) for r in rows} == {
+        ("PIC-1711", "accepted"), ("PV-1711", "accepted"), ("RV-1711", "accepted"), ("TI-9", "pending")}
+    assert [r[0] for r in regs["Line list"][1]] == ["702032"]
+
+
+def test_workbook_has_every_register():
+    from openpyxl import load_workbook
+
+    from drawingiq.pipeline.registers import registers_xlsx
+
+    wb = load_workbook(io.BytesIO(registers_xlsx(facts(), SHEETS, PACK)))
+    assert wb.sheetnames == ["Read me", "Line list", "Equipment", "Instruments", "Valves", "IO estimate", "Take-off",
+                             "Interfaces", "QA log"]
+    assert wb["Valves"]["C2"].value == "VB-D" and wb["Valves"].freeze_panes == "A2"

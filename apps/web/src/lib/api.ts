@@ -39,6 +39,7 @@ export interface DocumentReport {
   accepted?: Record<string, number>;
   pending?: number;
   findings?: number;
+  registers?: { bytes: number; rows: Record<string, number> };
 }
 
 export interface GraphReport {
@@ -471,6 +472,7 @@ export const api = {
   sheetItems: (sheetId: string) => request<SheetItems>(`/sheets/${sheetId}/items`),
   runDocument: (id: string) => request<ProjectSummary>(`/projects/${id}/document`, { method: "POST" }),
   projectDocument: (id: string) => `${API_URL}/projects/${id}/document.docx`,
+  projectRegisters: (id: string) => `${API_URL}/projects/${id}/registers.xlsx`,
   runGraph: (id: string) => request<ProjectSummary>(`/projects/${id}/graph`, { method: "POST" }),
   graph: (id: string) => request<Graph>(`/projects/${id}/graph`),
   traceLine: (id: string, lineNo: string, plant?: string) =>

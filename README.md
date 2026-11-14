@@ -6,14 +6,14 @@ project document. See the blueprint for the full design.
 
 ## Status
 
-**Steps 1–8 of the implementation plan are done:** foundations, ingest and register, the
+**Steps 1–9 of the implementation plan are done:** foundations, ingest and register, the
 text layer and vector primitives, the legend reader and rulebook editor, sheet extraction,
-the viewer, review queue and a sheet's document section, the cross-sheet graph, then the
-project document.
+the viewer, review queue and a sheet's document section, the cross-sheet graph, the
+project document, then the Excel registers.
 
 | Works now | Next |
 |---|---|
-| Projects; upload of legend and drawing PDFs | Excel registers (line list, equipment, instruments, valves, take-off) |
+| Projects; upload of legend and drawing PDFs | Level dashboard: floor levels (1FL/2FL/3FL) and drill-down |
 | Page probe, drawing number from each page's stamp, register coverage | Line numbers traced through tees inside a sheet |
 | **Text read from vector strokes** via a project glyph dictionary (no OCR at decode time) | |
 | Glyph shapes named by local OCR voting; engineer names the rest in the Glyphs tab | |
@@ -25,6 +25,32 @@ project document.
 | Evaluation of line numbers, instruments and valves against a hand-checked sheet | |
 | **Sheet viewer:** deep zoom (tiles rendered from the PDF up to 600 dpi) with every item boxed | |
 | **Review queue:** accept / correct / reject with keys, audit trail in `review_events`; counts and a DOCX section from accepted items | |
+
+### Excel registers (Step 9)
+
+`pipeline/registers.py`, written with the project document; downloaded from
+`GET /projects/{id}/registers.xlsx` (**Registers .xlsx** on the project page). One workbook:
+
+| Sheet | One row per |
+|---|---|
+| Line list | line number and plant: fluid and meaning, size, material, class, insulation, originating drawing, drawings it is on, label differences |
+| Equipment | tag and drawing, with how many labels it has there |
+| Instruments | instrument: letters, ISA function, loop, location, confidence |
+| Valves | valve: tag, size, spec code and meaning, symbol, CSO/CSC, line number |
+| IO estimate | instrument with a DCS signal estimated from its function (transmitter AI, control valve AO, on/off valve DO, switch DI, TE RTD) |
+| Take-off | level (project, plant, series, sheet): accepted, pending and total for each kind |
+| Interfaces | off-sheet connector: direction, other drawing, fluid, line, paired or not |
+| QA log | finding, warnings first |
+
+Unlike the document, the registers list every item not rejected in review, with a **Review**
+column (accepted / pending) to filter on, so they can be worked through. Headers are frozen and
+filtered. Equipment is counted by tag per drawing everywhere (a tank labelled twice is one tank),
+so the register and the take-off agree.
+
+**Kaneka set:** 1,281 lines, 463 equipment tags (138 accepted), 2,036 instruments (1,544
+accepted), 4,261 valves (3,679 accepted), 697 estimated I/O points (DO 340, AI 137, AO 97, DI 92,
+RTD 31), 1,382 interfaces, 888 findings; 0.4 MB. No I/O hexagons were found on these drawings, so the
+I/O list is an estimate and says so.
 
 ### The project document (Step 8)
 
@@ -55,7 +81,7 @@ the Rulebook tab. A safety statement opens the document.
 
 **Kaneka set:** 75 drawings in 13 chapters, about 15 s, 3.1 MB with a picture of every sheet; 333
 tables. Not done yet: notes written on the drawings, relief-valve set points, floor levels (1FL/2FL),
-PDF output, and Excel registers.
+and PDF output.
 
 ### The cross-sheet graph (Step 7)
 
@@ -233,7 +259,7 @@ services/core/        Python: FastAPI API, Arq worker, pipeline (one package: dr
                       glyphs (stroke text), glyph_label (OCR voting), text_layer, geometry,
                       legend_text + legend (legend sheets), rulebook (pack vs legend, gaps),
                       graph (connectors across sheets, lines per plant, loops, QA),
-                      project_doc (the project document)
+                      project_doc (the project document), registers (Excel registers)
     evaluate.py       score line-number recovery against a reference sheet
     packs/kaneka/     legend.json: the Kaneka legend as data
     worker/           jobs (inline or Arq), one job per sheet

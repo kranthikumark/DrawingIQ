@@ -122,6 +122,8 @@ def summarise(nodes: list[dict[str, Any]], pack: dict[str, Any] | None) -> dict[
     valve_rows = Counter({(v["size"], v["spec"], v["type"]): v["count"] for v in valves})
 
     equipment = sorted({n["key"] for n in by_type["Equipment"] if n["key"]})
+    # equipment is counted by tag, not by label: a tank is often labelled more than once on a sheet
+    pending_equipment = len({n["key"] for n in pending if n["type"] == "Equipment" and n["key"]} - set(equipment))
     references = sorted({n["key"] for n in by_type["OffPageReference"] if n["key"]})
     fittings = Counter((n["attrs"].get("symbol") or "Fitting").split(" / ")[0] for n in by_type["Fitting"])
 
@@ -130,7 +132,8 @@ def summarise(nodes: list[dict[str, Any]], pack: dict[str, Any] | None) -> dict[
         "counts": {"line_numbers": len(lines), "instruments": len(instruments), "valves": sum(valve_rows.values()),
                    "fittings": sum(fittings.values()), "equipment": len(equipment), "references": len(references)},
         "review": {"accepted": len(accepted), "pending": len(pending), "rejected": len(rejected),
-                   "pending_by_type": dict(Counter(n["type"] for n in pending))},
+                   "pending_by_type": dict(Counter(n["type"] for n in pending)),
+                   "pending_equipment_tags": pending_equipment},
         "line_numbers": sorted(lines.values(), key=lambda x: x["line_no"] or ""),
         "instruments": instruments,
         "instruments_by_variable": dict(by_variable.most_common()),

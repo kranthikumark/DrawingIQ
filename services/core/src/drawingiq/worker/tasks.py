@@ -6,7 +6,7 @@ build_text_layer  one per project: glyph dictionary, then decoded text + geometr
 extract_legend    one per project: symbols and code tables from the legend sheets (rulebook)
 extract_sheets    one per project: instruments, valves, tags and links on every drawing (step 5)
 build_graph       one per project: connectors paired across sheets, lines, loops, QA (step 7)
-build_document    one per project: the drawing-by-drawing project document (step 8)
+build_document    one per project: the project document (step 8) and the Excel registers (step 9)
 """
 
 import hashlib
@@ -699,13 +699,20 @@ def build_document(project_id: uuid.UUID, thumbnails: bool = True) -> None:
         get_storage().put(document_key(project_id), data,
                           "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         save_json(document_key(project_id, "document_facts.json"), facts)
+        from drawingiq.pipeline.registers import register_rows, registers_xlsx
+
+        xlsx = registers_xlsx(facts, sheet_rows, project.pack)
+        get_storage().put(document_key(project_id, "registers.xlsx"), xlsx,
+                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        rows = {k: len(v[1]) for k, v in register_rows(facts, sheet_rows, project.pack).items()}
         t = facts["takeoff"]["project"]
         report = {"sheets": len(sheet_rows), "chapters": len(facts["chapters"]), "bytes": len(data),
                   "seconds": round(time.time() - t0, 1), "graph_built": facts["graph_built"],
                   "generated": facts["generated"],
                   "accepted": {k: t[k] for k in ("line_numbers", "instruments", "valves", "fittings", "equipment")},
                   "pending": sum(v for k, v in t.items() if k.endswith("_pending")),
-                  "findings": len(facts["findings"])}
+                  "findings": len(facts["findings"]),
+                  "registers": {"bytes": len(xlsx), "rows": rows}}
         _set_document_status(project_id, "done", report)
     except Exception as exc:
         log.exception("project document failed for project %s", project_id)

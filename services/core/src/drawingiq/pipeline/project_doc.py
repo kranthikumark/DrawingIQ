@@ -306,8 +306,10 @@ def _takeoff(sheet_facts: list[dict[str, Any]]) -> dict[str, Any]:
     rows = []
     for sf in sheet_facts:
         c, pend = sf["summary"]["counts"], sf["summary"]["review"]["pending_by_type"]
-        rows.append({"level": "sheet", "plant": sf["plant"], "series": sf["series"], "sheet": sf["drawing_no"],
-                     **{k: c[k] for k in kinds}, **{f"{k}_pending": pend.get(pend_type[k], 0) for k in kinds}})
+        row = {"level": "sheet", "plant": sf["plant"], "series": sf["series"], "sheet": sf["drawing_no"],
+               **{k: c[k] for k in kinds}, **{f"{k}_pending": pend.get(pend_type[k], 0) for k in kinds}}
+        row["equipment_pending"] = sf["summary"]["review"].get("pending_equipment_tags", row["equipment_pending"])
+        rows.append(row)
 
     def total(group: list[dict[str, Any]]) -> dict[str, int]:
         return {k: sum(r[k] for r in group) for k in kinds} | {f"{k}_pending": sum(r[f"{k}_pending"] for r in group)
@@ -324,7 +326,7 @@ def _takeoff(sheet_facts: list[dict[str, Any]]) -> dict[str, Any]:
             valves[(v["size"], v["spec"], v["type"])] += v["count"]
     return {
         "project": total(rows),
-        "plants": {p: total(g) for p, g in sorted(by_plant.items())},
+        "plants": {p: total(g) for p, g in sorted(by_plant.items(), key=lambda kv: kv[0] != "primary")},
         "series": {s: total(g) for s, g in sorted(by_series.items())},
         "sheets": rows,
         "valves": [{"size": s, "spec": sp, "type": t, "count": n}
