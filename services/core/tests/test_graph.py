@@ -143,3 +143,65 @@ def test_qa_warns_on_fluid_conflicts_and_notes_size_changes():
     assert [(x["rule"], x["severity"]) for x in f] == [
         ("broken_link", "info"), ("line_fluid_conflict", "warning"), ("line_varies", "info")]
     assert "600-07-001" in f[0]["text"]
+
+
+# ---------------------------------------------------------------- pairing, second round (Step 10)
+
+def test_misread_drawing_numbers_are_accepted():
+    for text in ("KMS-PR-PI0-600-11-1", "|MD-600-08-1", "M0-600-11-1"):
+        m = G.DRAWING_REF.search(text)
+        assert m and G.canonical(m) in ("KMS-PR-PID-600-11-001", "KMS-PR-PID-600-08-001")
+    assert G.DRAWING_REF.search("PUMP-600-11-1") is None
+
+
+def test_number_longer_than_its_box_written_below_it():
+    # 100-04: "KMS-PR-PID-300-01" (43 pt) under a 34 pt "T-1301" box with its tip on the right
+    s = segs(
+        (1084.0, 301.4, 1049.7, 301.4), (1049.7, 301.4, 1049.7, 309.9), (1049.7, 309.9, 1084.0, 309.9),
+        (1084.0, 301.4, 1090.6, 305.7), (1090.6, 305.7, 1084.0, 309.9),
+    )
+    pipes = [pipe((948.3, 305.7, 1049.7, 305.7), 'RW-1"-A1-IV-C30-104007')]
+    cs = G.find_connectors([run("KMS-PR-PID-300-01", (1050.0, 311.5, 1093.0, 315.5))], s, pipes)
+    assert len(cs) == 1 and cs[0].direction == "out" and cs[0].line_no == "104007"
+
+
+def test_connectors_naming_a_third_drawing_pair_by_line_and_are_reported():
+    # 100-02 sends RWR line 102012 to "700-02", but 600-07-002 receives it from 100-02
+    a = G.SheetConnectors("s1", "D-100-02", [conn("D-700-02", "out", "102012")])
+    b = G.SheetConnectors("s2", "D-600-07", [conn("D-100-02", "in", "102012")])
+    c = G.SheetConnectors("s3", "D-700-02", [])
+    r = G.pair_connectors([a, b, c], lambda d: d)
+    assert len(r["pairs"]) == 1 and r["unmatched"] == []
+    m = r["pairs"][0]["label_mismatch"]
+    assert (m["drawing_no"], m["names"], m["line_continues_on"]) == ("D-100-02", "D-700-02", "D-600-07")
+    f = G.qa_findings([], [], r, None)
+    assert f[0]["rule"] == "connector_label_mismatch" and f[0]["severity"] == "warning"
+
+
+def test_line_pairing_stays_inside_one_plant():
+    # twin plants reuse line numbers: MSM1 600-06 and MSM2 110-07 are not the two ends of 606107
+    a = G.SheetConnectors("s1", "D-600-06", [conn("D-100-07", "out", "606107")])
+    b = G.SheetConnectors("s2", "D-110-07", [conn("D-600-06", "in", "606107")])
+    plant = {"D-600-06": "primary", "D-110-07": "alternate"}
+    r = G.pair_connectors([a, b], lambda d: d if d in plant else None, plant.get)
+    assert r["pairs"] == [] and len(r["unmatched"]) == 1 and len(r["broken"]) == 1
+
+
+def test_one_connector_standing_for_several():
+    # 200-02 has one box for 600-08-1; 600-08-1 draws one box per steam trap it feeds
+    a = G.SheetConnectors("s1", "D-200-02", [conn("D-600-08", "unknown", fluid="LS")])
+    b = G.SheetConnectors("s2", "D-600-08", [conn("D-200-02", "out"), conn("D-200-02", "out")])
+    r = G.pair_connectors([a, b], lambda d: d)
+    assert len(r["pairs"]) == 2 and all(p["shared"] for p in r["pairs"]) and r["unmatched"] == []
+    assert G.match_rate(r) == {"matched": 3, "pairable": 3, "rate": 1.0, "label_mismatches": 0, "shared": 2}
+    # but not when the single one flows the same way as the several
+    a.connectors[0].direction = "out"
+    assert G.pair_connectors([a, b], lambda d: d)["pairs"] == []
+
+
+def test_a_borrowed_line_number_supports_but_never_rules_out():
+    x, y = conn("D-2", "out", "605013"), conn("D-1", "in", "605012")
+    x.evidence = {"line_number_from": "label beside the pipe"}
+    assert G._pair_score(x, y)[0] == 1          # direction only; the differing borrowed number is ignored
+    y.line_no = "605013"
+    assert G._pair_score(x, y)[0] == 3          # same number, weakly: 2 + direction 1

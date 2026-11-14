@@ -519,10 +519,28 @@ def _live(s, project_id: uuid.UUID, type_: str) -> list[Node]:
                                              Node.review_state != ReviewState.rejected)))
 
 
+def _update_valve_lines(s, sh: Sheet, items: dict) -> int:
+    """Copy each valve's line number onto its node; valves an engineer corrected are left as they are."""
+    by_box = {tuple(round(x, 2) for x in v["rect"]): v for v in items.get("valves") or []}
+    n = 0
+    for node in s.scalars(select(Node).where(Node.sheet_id == sh.id, Node.type == "Valve",
+                                             Node.review_state != ReviewState.corrected)):
+        v = by_box.get(tuple(node.bbox or ()))
+        if v is None:
+            continue
+        attrs = dict(node.attrs or {})
+        if attrs.get("line_number") != v.get("line_number") or attrs.get("line_source") != v.get("line_source"):
+            attrs["line_number"], attrs["line_source"] = v.get("line_number"), v.get("line_source")
+            node.attrs = attrs
+        n += bool(v.get("line_number"))
+    return n
+
+
 def build_graph(project_id: uuid.UUID) -> None:
     """Connectors on every drawing, paired across sheets; lines merged; control loops; QA findings."""
     from drawingiq.models import Edge
     from drawingiq.pipeline import graph as G
+    from drawingiq.pipeline.network import assign_lines
 
     _set_graph_status(project_id, "running")
     try:
@@ -546,22 +564,33 @@ def build_graph(project_id: uuid.UUID) -> None:
 
             docs: dict[uuid.UUID, pymupdf.Document] = {}
             per_sheet: list[G.SheetConnectors] = []
+            valves_with_line = 0
             for sh in sheets:
                 text = load_json(sheet_json_key(sh, "text"))
                 items = load_json(sheet_json_key(sh, "items"))
                 seq = load_json(sheet_json_key(sh, "textseq"))
                 if text is None or items is None or seq is None:
                     continue
+                # line numbers through bends, tees and symbols (step 11), on the saved extraction
+                items = assign_lines(items)
+                save_json(sheet_json_key(sh, "items"), items)
+                sh.extract_stats = items["stats"]
+                valves_with_line += _update_valve_lines(s, sh, items)
                 if sh.file_id not in docs:
                     docs[sh.file_id] = open_pdf(sh.file)
                 page = docs[sh.file_id][sh.page_index]
                 segs = G.page_segments(page.get_drawings(), set(seq["seqnos"]))
-                cs = G.find_connectors(text.get("runs", []), segs, items.get("pipes", []), sh.drawing_no)
+                runs = text.get("runs", [])
+                labels = [{**ln, "orientation": runs[ln["run"]]["orientation"]
+                           if isinstance(ln.get("run"), int) and 0 <= ln["run"] < len(runs) else None}
+                          for ln in items.get("line_numbers", []) if ln.get("rect")]
+                cs = G.find_connectors(runs, segs, items.get("pipes", []), sh.drawing_no, labels)
                 save_json(sheet_json_key(sh, "connectors"), {"producer": G.PRODUCER,
                                                               "connectors": [c.to_json() for c in cs]})
                 per_sheet.append(G.SheetConnectors(str(sh.id), sh.drawing_no, cs))
 
-            pairing = G.pair_connectors(per_sheet, lambda d: d if d in by_dno else None)
+            pairing = G.pair_connectors(per_sheet, lambda d: d if d in by_dno else None,
+                                        lambda d: plant_of.get(d, "primary"))
             for b in pairing["broken"]:
                 if b["target"] in counterpart:
                     b["counterpart"] = counterpart[b["target"]]
@@ -605,9 +634,11 @@ def build_graph(project_id: uuid.UUID) -> None:
             for p in pairing["pairs"]:
                 a, b = node_of[(p["a"]["sheet_id"], p["a"]["index"])], node_of[(p["b"]["sheet_id"], p["b"]["index"])]
                 src, dst = (b, a) if p["a"]["direction"] == "in" or p["b"]["direction"] == "out" else (a, b)
-                conf = min(0.99, 0.6 + 0.1 * p["score"])
+                # the drawings disagree on where the line goes: an engineer should look
+                conf = 0.7 if p.get("label_mismatch") else min(0.99, 0.6 + 0.1 * p["score"])
                 s.add(Edge(project_id=project_id, type="continues_to", src_id=src.id, dst_id=dst.id,
-                           attrs={"score": p["score"], "evidence": p["evidence"]}, source=Source.geometry,
+                           attrs={"score": p["score"], "evidence": p["evidence"],
+                                  "label_mismatch": p.get("label_mismatch")}, source=Source.geometry,
                            confidence=round(conf, 3),
                            review_state=ReviewState.auto if conf >= AUTO_CONFIDENCE else ReviewState.needs_review,
                            producer=G.PRODUCER))
@@ -622,8 +653,10 @@ def build_graph(project_id: uuid.UUID) -> None:
                 "connectors": sum(len(sc.connectors) for sc in per_sheet),
                 "directions": dict(dirs),
                 "pairs": len(pairing["pairs"]), "unmatched": len(pairing["unmatched"]),
+                "matching": G.match_rate(pairing),
                 "broken": len(pairing["broken"]),
                 "broken_with_counterpart": sum(1 for b in pairing["broken"] if b.get("counterpart")),
+                "valves_on_line_number": valves_with_line,
                 "lines": len(lines), "lines_on_several_sheets": sum(1 for ln in lines if len(ln["sheets"]) > 1),
                 "line_conflicts": sum(1 for ln in lines if ln["conflicts"]),
                 "loops": len(loops), "loop_status": dict(Counter(lp["status"] for lp in loops)),

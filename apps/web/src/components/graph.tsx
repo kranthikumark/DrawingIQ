@@ -10,6 +10,7 @@ import { api, type Finding, type Graph, type ProjectSummary } from "@/lib/api";
 const PLANT: Record<string, string> = { primary: "KMS", alternate: "MSM2" };
 
 const RULES: Record<string, string> = {
+  connector_label_mismatch: "Connector names the wrong drawing",
   line_fluid_conflict: "Fluid differs on one line",
   loop_incomplete: "Incomplete control loop",
   unmatched_connector: "Connector without a partner",
@@ -40,8 +41,12 @@ export function GraphBar({ project }: { project: ProjectSummary }) {
           {project.graph_status === "failed" && <span className="text-bad">Failed: {r?.error}</span>}
           {project.graph_status === "done" && r && (
             <>
-              {r.connectors} connectors · {r.pairs} paired · {r.unmatched} without a partner · {r.broken} to drawings
-              not uploaded · {r.lines_on_several_sheets} lines on several sheets
+              {r.connectors} connectors ·{" "}
+              {r.matching?.rate != null
+                ? `${Math.round(r.matching.rate * 1000) / 10}% matched`
+                : `${r.pairs} paired`}{" "}
+              · {r.unmatched} without a partner · {r.broken} to drawings not uploaded ·{" "}
+              {r.lines_on_several_sheets} lines on several sheets
             </>
           )}
         </p>
@@ -79,7 +84,16 @@ export function NetworkPanel({ project }: { project: ProjectSummary }) {
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Tile label="Connectors" value={r.connectors ?? 0} note={`${r.directions?.unknown ?? 0} direction unread`} />
-        <Tile label="Paired" value={r.pairs ?? 0} tone="ok" />
+        <Tile
+          label="Connectors matched"
+          value={r.matching?.matched ?? r.pairs ?? 0}
+          tone={(r.matching?.rate ?? 0) >= 0.95 ? "ok" : "warn"}
+          note={
+            r.matching?.rate != null
+              ? `${Math.round(r.matching.rate * 1000) / 10}% of ${r.matching.pairable} · target 95%`
+              : undefined
+          }
+        />
         <Tile label="No partner" value={r.unmatched ?? 0} tone={r.unmatched ? "warn" : "ok"} />
         <Tile
           label="To missing drawings"

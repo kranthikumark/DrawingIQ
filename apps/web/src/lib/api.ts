@@ -44,6 +44,7 @@ export interface DocumentReport {
 
 export interface GraphReport {
   error?: string;
+  matching?: { matched: number; pairable: number; rate: number | null; label_mismatches: number; shared: number };
   sheets?: number;
   connectors?: number;
   directions?: Record<string, number>;

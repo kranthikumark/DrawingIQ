@@ -23,8 +23,10 @@ import numpy as np
 from drawingiq.pipeline.glyphs import path_segments, rect_uv, to_uv
 
 PRODUCER = "graph@0.1"
-# the leading K of rotated text is sometimes read as "<", so the match starts at MS
-DRAWING_REF = re.compile(r"MS-PR-PID-(\d{3})-(\d{2})(?:-(\d{1,3}))?")
+# Stroke-font slips seen on Kaneka sheets: the leading K of rotated text read as "<" (so the match
+# starts at MS), D read as 0 ("PI0"), and "PID" squeezed to "MD" / "M0". A connector still needs a
+# closed box around the number, so the looser match does not pick up notes.
+DRAWING_REF = re.compile(r"(?:MS-PR-PI[D0O]|(?<![A-Z0-9])M[D0])-(\d{3})-(\d{2})(?:-(\d{1,3}))?")
 BOX_GAP = 4.0           # pt between the drawing number and the box's top or bottom line
 TIP_REACH = 12.0        # pt beyond the box where the tip may end
 ATTACH = 2.5            # pt from a box end to a pipe end
@@ -78,9 +80,17 @@ def page_segments(drawings: list[dict], skip: set[int]) -> np.ndarray:
     return np.array(out, dtype=float).reshape(-1, 4)
 
 
+LABEL_REACH = 100.0      # pt along the pipe from the connector to a line-number label
+
+
 def find_connectors(runs: list[dict[str, Any]], segs: np.ndarray, pipes: list[dict[str, Any]],
-                    this_sheet: str | None = None) -> list[Connector]:
-    """Connector boxes around drawing-number text; mentions without a box (notes) are left out."""
+                    this_sheet: str | None = None, labels: list[dict[str, Any]] | None = None) -> list[Connector]:
+    """Connector boxes around drawing-number text; mentions without a box (notes) are left out.
+
+    `labels`: line-number labels on the sheet ({canonical, line_no, rect, orientation}). When the
+    pipe at the connector carries no line number, the label written along that pipe next to the
+    box is used.
+    """
     out = []
     pipe_ends = []
     for p in pipes:
@@ -109,7 +119,10 @@ def find_connectors(runs: list[dict[str, Any]], segs: np.ndarray, pipes: list[di
         along = np.abs(b_v - a_v) < 0.05
         length = np.abs(b_u - a_u)
         lo_u, hi_u = np.minimum(a_u, b_u), np.maximum(a_u, b_u)
-        spans = along & (length >= 0.8 * (u1 - u0)) & (lo_u <= u0 + 3) & (hi_u >= u1 - 3)
+        # The box lines run under most of the number. The number may overhang them (over the tip, or
+        # written above or below a box shorter than itself), so ask for 75% cover, not both ends.
+        cover = np.minimum(hi_u, u1) - np.maximum(lo_u, u0)
+        spans = along & (cover >= 0.75 * (u1 - u0)) & (length <= 2.5 * (u1 - u0))
         box = None
         for top, bottom in _box_lines(a_v[spans], lo_u[spans], hi_u[spans], v0, v1):
             above = spans & (np.abs(a_v - top) < 0.05)
@@ -176,6 +189,13 @@ def find_connectors(runs: list[dict[str, Any]], segs: np.ndarray, pipes: list[di
             attached_pipe = at[attached_side][1]
         evidence = {"tip": tip_side, "ends": {sd: {"length": round(weight(p)[1], 1), "line_number": p.get("line_number")}
                                               for sd, (_d, p) in at.items()}}
+        line_number = (attached_pipe or {}).get("line_number")
+        if line_number and (attached_pipe or {}).get("line_source") not in (None, "label"):
+            evidence["line_number_from"] = "pipe network"         # carried round bends / tees: weaker
+        if not line_number and attached_side and labels:
+            line_number = _label_along(labels, o, attached_side, end_u0, end_u1, mid_v, bottom - top)
+            if line_number:
+                evidence["line_number_from"] = "label beside the pipe"
         if tip_side and attached_side:
             direction = "in" if attached_side == tip_side else "out"
         else:
@@ -205,11 +225,28 @@ def find_connectors(runs: list[dict[str, Any]], segs: np.ndarray, pipes: list[di
             continue                                        # the same box read from two overlapping runs
         out.append(Connector(target, t, [min(xs), min(ys), max(xs), max(ys)], direction,
                              fluid[0] if fluid else None, label,
-                             (attached_pipe or {}).get("line_number"), None, attached_side is not None, ri, evidence))
+                             line_number, None, attached_side is not None, ri, evidence))
     for c in out:
         if c.line_number:
             c.line_no = c.line_number[-6:]
     return out
+
+
+def _label_along(labels: list[dict[str, Any]], o: str, side: str, end_u0: float, end_u1: float,
+                 mid_v: float, height: float) -> str | None:
+    """The line-number label written along the pipe that leaves the connector on `side`."""
+    best = None
+    for lb in labels:
+        if lb.get("orientation") != o or not lb.get("canonical"):
+            continue
+        lu0, lv0, lu1, lv1 = rect_uv(o, tuple(lb["rect"]))
+        # beside the pipe: the label's baseline just above the centre line, or its top just below
+        if not (mid_v - 2 * height - 6 <= lv1 <= mid_v + 1.5 or mid_v - 1.5 <= lv0 <= mid_v + height + 4):
+            continue
+        gap = (end_u0 - lu1) if side == "left" else (lu0 - end_u1)
+        if -2.0 <= gap <= LABEL_REACH and (best is None or gap < best[0]):
+            best = (gap, lb["canonical"])
+    return best[1] if best else None
 
 
 def _on_corner(ends_uv: tuple[np.ndarray, ...], u_end: float, top: float, bottom: float) -> np.ndarray:
@@ -271,11 +308,12 @@ class SheetConnectors:
     connectors: list[Connector] = field(default_factory=list)
 
 
-def pair_connectors(sheets: list[SheetConnectors], resolve) -> dict[str, Any]:
+def pair_connectors(sheets: list[SheetConnectors], resolve, plant_of=None) -> dict[str, Any]:
     """Pair each connector with its counterpart on the other sheet.
 
     `resolve(drawing_no) -> drawing_no | None` maps a referenced number to an uploaded
     sheet (directly, or through the register's alternate numbering); None means missing.
+    `plant_of(drawing_no)` keeps the line-number pass inside one plant (twin plants reuse numbers).
     """
     by_dno = {s.drawing_no: s for s in sheets}
     pairs: list[dict[str, Any]] = []
@@ -331,6 +369,29 @@ def pair_connectors(sheets: list[SheetConnectors], resolve) -> dict[str, Any]:
                                   "evidence": why + ["only connector left between the two sheets"]})
                     used_a.add(k)
                     used_b.add(j)
+            # one connector standing for several: a utility sheet draws one box per user, the user's
+            # sheet one box on the header that branches (600-08 sends LS to 400-01 through 6 boxes,
+            # 400-01 shows 1). Link each of the several to the single one when nothing contradicts.
+            left_a = [k for k in mine if k not in used_a]
+            left_b = [j for j in theirs if j not in used_b]
+            for one_side, many_side, one, many in ((a, b, left_a, left_b), (b, a, left_b, left_a)):
+                if len(one) != 1 or len(many) < 2:
+                    continue
+                x = one_side.connectors[one[0]]
+                ys = [many_side.connectors[j] for j in many]
+                dirs = {y.direction for y in ys}
+                fluids = {y.fluid for y in ys if y.fluid} | ({x.fluid} if x.fluid else set())
+                lines = {y.line_no for y in ys if y.line_no}
+                if len(dirs) != 1 or "unknown" in dirs or x.direction == next(iter(dirs)) or len(fluids) > 1 \
+                        or (x.line_no and lines and x.line_no not in lines):
+                    continue
+                for j in many:
+                    pa, pb = (ref(one_side, one[0]), ref(many_side, j))
+                    pairs.append({"a": pa, "b": pb, "score": 0.5, "shared": True,
+                                  "evidence": [(f"one connector on {short_no(one_side.drawing_no)} stands for "
+                                                f"{len(many)} on {short_no(many_side.drawing_no)}")]})
+                (used_a if one_side is a else used_b).update(one)
+                (used_b if many_side is b else used_a).update(many)
             for k in mine:
                 done.add((a.sheet_id, k))
                 if k not in used_a:
@@ -339,16 +400,85 @@ def pair_connectors(sheets: list[SheetConnectors], resolve) -> dict[str, Any]:
                 done.add((b.sheet_id, j))
                 if j not in used_b:
                     unmatched.append({**ref(b, j), "reason": "no matching connector on the other sheet"})
-    return {"pairs": pairs, "unmatched": unmatched, "broken": broken}
+    return _pair_by_line(pairs, unmatched, broken, resolve, plant_of or (lambda _d: None))
+
+
+def _pair_by_line(pairs: list[dict[str, Any]], unmatched: list[dict[str, Any]], broken: list[dict[str, Any]],
+                  resolve, plant_of) -> dict[str, Any]:
+    """Second pass: the drawings disagree on where a line goes.
+
+    A connector left over on A and one on B carry the same line number, flow in opposite
+    directions, and one of them names the other's sheet, while the other names a third drawing
+    (100-02 sends RWR line 102012 to "700-02"; 600-07-002 receives it from 100-02). They are the
+    two ends of one line: pair them and mark the pair, so QA can report the wrong label.
+    """
+    loose = [*unmatched, *broken]
+    by_line: dict[str, list[int]] = defaultdict(list)
+    for k, c in enumerate(loose):
+        # only numbers labelled on the connector's own pipe: a weaker one would invent a wrong label
+        if c.get("line_no") and not (c.get("evidence") or {}).get("line_number_from"):
+            by_line[c["line_no"]].append(k)
+    used: set[int] = set()
+    found: list[tuple[float, int, int]] = []
+    for ks in by_line.values():
+        for i in ks:
+            for j in ks:
+                x, y = loose[i], loose[j]
+                if i >= j or x["sheet_id"] == y["sheet_id"] or plant_of(x["drawing_no"]) != plant_of(y["drawing_no"]):
+                    continue
+                if {x["direction"], y["direction"]} not in ({"in", "out"}, {"in", "unknown"}, {"out", "unknown"}):
+                    continue
+                x_names_y = resolve(x["target"]) == y["drawing_no"]
+                y_names_x = resolve(y["target"]) == x["drawing_no"]
+                if not (x_names_y or y_names_x):
+                    continue
+                score = 3.0 + (1.0 if {x["direction"], y["direction"]} == {"in", "out"} else 0.0) \
+                    + (0.5 if x.get("fluid") and x.get("fluid") == y.get("fluid") else 0.0)
+                found.append((score, i, j))
+    # a connector whose line has more than one candidate stays unpaired: no guessing between them
+    count = Counter(k for _s, i, j in found for k in (i, j))
+    for score, i, j in sorted(found, reverse=True):
+        if i in used or j in used or count[i] > 1 or count[j] > 1:
+            continue
+        x, y = loose[i], loose[j]
+        wrong = y if resolve(x["target"]) == y["drawing_no"] else x     # the one naming a third drawing
+        right = x if wrong is y else y
+        used |= {i, j}
+        pairs.append({"a": x, "b": y, "score": score, "label_mismatch": {
+            "drawing_no": wrong["drawing_no"], "sheet_id": wrong["sheet_id"], "rect": wrong["rect"],
+            "names": wrong["target"], "line_continues_on": right["drawing_no"]},
+            "evidence": [f"same line {x['line_no']}", (f"{short_no(wrong['drawing_no'])} names "
+                         f"{short_no(wrong['target'])}, but the line continues on {short_no(right['drawing_no'])}")]})
+    n = len(unmatched)
+    return {"pairs": pairs,
+            "unmatched": [c for k, c in enumerate(unmatched) if k not in used],
+            "broken": [c for k, c in enumerate(broken) if k + n not in used]}
+
+
+def match_rate(pairing: dict[str, Any]) -> dict[str, Any]:
+    """Connectors to uploaded drawings that found their other end (each connector counted once)."""
+    paired = {(p[s]["sheet_id"], p[s]["index"]) for p in pairing["pairs"] for s in ("a", "b")}
+    pairable = len(paired) + len(pairing["unmatched"])
+    return {"matched": len(paired), "pairable": pairable,
+            "rate": round(len(paired) / pairable, 3) if pairable else None,
+            "label_mismatches": sum(1 for p in pairing["pairs"] if p.get("label_mismatch")),
+            "shared": sum(1 for p in pairing["pairs"] if p.get("shared"))}
+
+
+def short_no(dno: str) -> str:
+    return re.sub(r"^[A-Z]+-PR-PID-", "", dno or "")
 
 
 def _pair_score(c: Connector, d: Connector) -> tuple[float, list[str]]:
     sc, why = 0.0, []
+    # a number taken from a label beside the pipe, or carried through the pipe network, is less sure
+    # (the neighbouring parallel line's label), so it may support a pair but never rules one out
+    weak = bool(c.evidence.get("line_number_from") or d.evidence.get("line_number_from"))
     if c.line_no and d.line_no:
         if c.line_no == d.line_no:
-            sc += 3
-            why.append(f"same line {c.line_no}")
-        else:
+            sc += 2 if weak else 3
+            why.append(f"same line {c.line_no}" + (" (from a label beside the pipe)" if weak else ""))
+        elif not weak:
             sc -= 3
             why.append("different line numbers")
     if c.fluid and d.fluid:
@@ -487,6 +617,14 @@ def qa_findings(lines: list[dict[str, Any]], loops: list[dict[str, Any]], pairin
         for it in items:
             add("unknown_code", "warning", f"{field_.replace('_', ' ')} code '{it['code']}' is used "
                 f"{it['count']} times but not defined in the legend", [{"drawing_no": s} for s in it.get("sheets", [])])
+    for p in pairing["pairs"]:
+        m = p.get("label_mismatch")
+        if m:
+            line = p["a"].get("line_no") or p["b"].get("line_no")
+            add("connector_label_mismatch", "warning",
+                f"On {short_no(m['drawing_no'])} the connector for line {line} names {short_no(m['names'])}, "
+                f"but the line continues on {short_no(m['line_continues_on'])}",
+                [{"drawing_no": m["drawing_no"], "sheet_id": m["sheet_id"], "rect": m["rect"]}])
     for c in pairing["unmatched"]:
         add("unmatched_connector", "warning", f"Connector to {c['target']} on {c['drawing_no']} has no partner there",
             [{"drawing_no": c["drawing_no"], "sheet_id": c["sheet_id"], "rect": c["rect"]}])

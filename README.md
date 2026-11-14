@@ -6,15 +6,16 @@ project document. See the blueprint for the full design.
 
 ## Status
 
-**Steps 1–9 of the implementation plan are done:** foundations, ingest and register, the
+**Steps 1–11 of the implementation plan are done:** foundations, ingest and register, the
 text layer and vector primitives, the legend reader and rulebook editor, sheet extraction,
 the viewer, review queue and a sheet's document section, the cross-sheet graph, the
-project document, then the Excel registers.
+project document, the Excel registers, a second round on connector pairing, then line numbers
+carried through each sheet's pipe network.
 
 | Works now | Next |
 |---|---|
 | Projects; upload of legend and drawing PDFs | Level dashboard: floor levels (1FL/2FL/3FL) and drill-down |
-| Page probe, drawing number from each page's stamp, register coverage | Line numbers traced through tees inside a sheet |
+| Page probe, drawing number from each page's stamp, register coverage | Supply and return labels on the right parallel pipe |
 | **Text read from vector strokes** via a project glyph dictionary (no OCR at decode time) | |
 | Glyph shapes named by local OCR voting; engineer names the rest in the Glyphs tab | |
 | Line numbers decoded and checked against the pack, per sheet | |
@@ -25,6 +26,58 @@ project document, then the Excel registers.
 | Evaluation of line numbers, instruments and valves against a hand-checked sheet | |
 | **Sheet viewer:** deep zoom (tiles rendered from the PDF up to 600 dpi) with every item boxed | |
 | **Review queue:** accept / correct / reject with keys, audit trail in `review_events`; counts and a DOCX section from accepted items | |
+
+### Line numbers through the pipe network (Step 11)
+
+`pipeline/network.py`. Step 5 gave a line number only to the straight run a label lies along, so
+most valves had none (13 of 102 on 700-02). Runs are now joined where they meet:
+
+- **bends** (two runs end at one point at right angles), **straight breaks** (the line continues
+  after a gap of up to 10 pt) and **symbols** (runs ending at the same valve or fitting: angle
+  valves, reducers, strainers) carry a number on freely;
+- **tees** carry a header's number down into an unlabelled branch; a branch with its own label
+  keeps it. A number never climbs from a branch into the header: on 700-02 that carried one tank
+  nozzle's number along the tank's top outline into every other nozzle;
+- closed shapes made of pipe-like lines (outlines, boxes, tables) are not crossed, and a run two
+  labels reach equally gets no number rather than a guess.
+
+It runs at the end of extraction and on the saved extraction each time the graph is built (no
+re-extraction needed), and writes the valves' line numbers to the database, except for valves an
+engineer corrected. Each valve says how its number was found (`line_source`: label, bend, tee).
+
+**Kaneka set:** valves with a line number **515 → 1,749** of 4,261; on 700-02 **13 → 53** of 102.
+Checked by eye on 18 sampled valves on 700-02, drawing each spread line over the sheet: 16 clearly
+right, 2 plausible, none wrong after the no-climbing rule (before it, 2 of 6 were wrong). In pairing,
+a number that reached a connector through the network supports a pair but never rules one out;
+connector matching is 80.9%. Valves still without a number mostly sit on networks no label reaches
+(unlabelled small-bore and instrument connections) or are not joined to any pipe (12 on 700-02).
+
+### Connector pairing, second round (Step 10)
+
+The blueprint's Phase 2 gate asks for 95% of off-sheet connectors matched. The graph report now
+measures it (`matching`: each connector to an uploaded drawing counted once) and the Network tab
+shows it against the target. **On the Kaneka set it went from 70.0% to 80.5%** (843 of 1,047):
+
+| Change | Why |
+|---|---|
+| Accept `PI0`, `MD`, `M0` for `PID` | the stroke reader reads D as 0 on some sheets (30 numbers on 200-02 alone) |
+| The number need cover only 75% of the box | numbers written above or below a shorter box, or over the tip, were skipped |
+| Pair by line number across a wrong label | both ends carry the line, one names a third drawing; reported as a warning |
+| One connector standing for several | a box listing 600-08-1/-2/-3 beside its steam-trap tags on 200-02, one box per trap on 600-08 |
+| Line number from the label beside the pipe | used only to support a pair: it is the neighbouring line's label about half the time |
+
+**Four drawing errors found** (`connector_label_mismatch`, checked against the drawings): 100-02
+sends RWR line 102012 to "700-02" but it arrives on 600-07-002; 700-04 (MSM1) names the MSM2
+utility sheet 610-06 for line 606125, which continues on 600-06; 410-09 and 110-07 (MSM2) name
+400-11 (MSM1) where the line continues on 410-11. The line-number pass stays inside one plant, as
+MSM1 and MSM2 reuse line numbers. Pairs made across a wrong label, and shared ones, go to review.
+
+**What is left (204 connectors):** 87 whose target sheet never names this drawing (mostly drawn on
+one side only, as in 600-11 showing 9 boxes for 200-02 where 200-02 has 6); 70 whose target has
+boxes for this drawing but fewer of them; 46 left over on both sides, mostly a direction not read
+(51 connectors) or supply and return lines whose labels sit on each other's pipe on the process
+sheet (100-05: one number on both RW and RWR). The last needs line labels joined to the right pipe
+in extraction, so 95% is not reached yet.
 
 ### Excel registers (Step 9)
 
@@ -108,7 +161,7 @@ and PDF output.
   partner, links to drawings not uploaded, codes the legend does not define.
 - **Tracing** a line lists its sheets in flow order from the connector pairs carrying it.
 
-**Result on the 75 Kaneka drawing sheets** (about 15 s): 1,382 connectors, direction read on 1,348.
+**Result on the 75 Kaneka drawing sheets** (about 15 s, before Step 10): 1,382 connectors, direction read on 1,348.
 On 700-02 all 32 connectors are found with a direction, checked against the drawing; in a random
 sample of 24 across the project, every direction read was right. 330 connectors are paired;
 283 have no partner (mostly where the partner box on the other sheet was not found, or parallel
@@ -182,8 +235,8 @@ checks available elsewhere:
 
 Known weak spots: "Connection Box" matches off-sheet connector arrowheads (fittings are not yet
 scored); a valve whose last side is drawn much later than the rest is missed; only 13 of 102
-valves on 700-02 get a line number directly, because line numbers are carried along straight runs
-only (tracing through tees is step 7). Valve types come from the tag (`VB`, `VC`, ...); name them in
+valves on 700-02 got a line number here, because line numbers are carried along straight runs
+only (Step 11 carries them through the network: 53 of 102). Valve types come from the tag (`VB`, `VC`, ...); name them in
 the Rulebook's `valve_spec` table and re-run.
 
 ### How drawing text is read (Step 3)

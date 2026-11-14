@@ -494,7 +494,7 @@ def connect_valves(valves: list[dict[str, Any]], lines: list[list[float]]) -> No
 def pipe_runs(lines: list[list[float]], valves: list[dict[str, Any]], tol: float = 0.6) -> list[int]:
     """Group pipe pieces into runs: straight continuations, and the two sides of an in-line valve.
 
-    Returns a run id per line. Tees and bends start a new run (step 7 builds the network).
+    Returns a run id per line. Tees and bends start a new run; network.assign_lines joins runs.
     """
     parent = list(range(len(lines)))
 
@@ -632,7 +632,9 @@ def extract_sheet(text: dict[str, Any], drawings: list[dict], text_seqnos: set[i
             references.append({"drawing_no": f"KMS-PR-PID-{ref.group(1)}-{ref.group(2)}-{(ref.group(3) or '1').zfill(3)}",
                                "text": t, "rect": r["rect"], "run": i})
 
-    return {
+    from drawingiq.pipeline.network import assign_lines
+
+    return assign_lines({
         "producer": PRODUCER,
         "instruments": [i.to_json() for i in instruments],
         "valves": valves,
@@ -658,4 +660,4 @@ def extract_sheet(text: dict[str, Any], drawings: list[dict], text_seqnos: set[i
             "valves_connected": sum(1 for v in valves if len(v.get("pipes", [])) >= 2),
             "valves_on_line_number": sum(1 for v in valves if v.get("line_number")),
         },
-    }
+    })

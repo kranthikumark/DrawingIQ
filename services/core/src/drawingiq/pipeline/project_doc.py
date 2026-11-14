@@ -79,8 +79,12 @@ def build_facts(project: dict[str, Any], sheets: list[dict[str, Any]], register:
 
     # connectors per sheet, from the pairing (paired, without a partner, to a missing drawing)
     conns: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    seen: set[tuple[str, int]] = set()          # one connector can stand for several on the other sheet
     for p in graph["pairing"]["pairs"]:
         for me, other in ((p["a"], p["b"]), (p["b"], p["a"])):
+            if (me["sheet_id"], me["index"]) in seen:
+                continue
+            seen.add((me["sheet_id"], me["index"]))
             conns[me["drawing_no"]].append({**me, "status": "paired", "other_sheet": other["drawing_no"],
                                             "line_no": me.get("line_no") or other.get("line_no"),
                                             "fluid": me.get("fluid") or other.get("fluid")})
@@ -202,6 +206,8 @@ def _sheet_facts(s: dict[str, Any], summary: dict[str, Any], accepted: list[dict
                           + ", ".join(f"{v} {k}" for k, v in summary["review"]["pending_by_type"].items()) + ").")
     rules = Counter(f["rule"] for f in findings)
     for rule, one, many in (
+            ("connector_label_mismatch", "connector naming a drawing the line does not continue on",
+             "connectors naming a drawing the line does not continue on"),
             ("line_fluid_conflict", "line number with different fluid codes", "line numbers with different fluid codes"),
             ("loop_incomplete", "control loop to check", "control loops to check"),
             ("unmatched_connector", "off-sheet connector without a partner", "off-sheet connectors without a partner"),
