@@ -6,13 +6,14 @@ project document. See the blueprint for the full design.
 
 ## Status
 
-**Steps 1–7 of the implementation plan are done:** foundations, ingest and register, the
+**Steps 1–8 of the implementation plan are done:** foundations, ingest and register, the
 text layer and vector primitives, the legend reader and rulebook editor, sheet extraction,
-the viewer, review queue and a sheet's document section, then the cross-sheet graph.
+the viewer, review queue and a sheet's document section, the cross-sheet graph, then the
+project document.
 
 | Works now | Next |
 |---|---|
-| Projects; upload of legend and drawing PDFs | Step 8: the full project document, drawing by drawing |
+| Projects; upload of legend and drawing PDFs | Excel registers (line list, equipment, instruments, valves, take-off) |
 | Page probe, drawing number from each page's stamp, register coverage | Line numbers traced through tees inside a sheet |
 | **Text read from vector strokes** via a project glyph dictionary (no OCR at decode time) | |
 | Glyph shapes named by local OCR voting; engineer names the rest in the Glyphs tab | |
@@ -24,6 +25,37 @@ the viewer, review queue and a sheet's document section, then the cross-sheet gr
 | Evaluation of line numbers, instruments and valves against a hand-checked sheet | |
 | **Sheet viewer:** deep zoom (tiles rendered from the PDF up to 600 dpi) with every item boxed | |
 | **Review queue:** accept / correct / reject with keys, audit trail in `review_events`; counts and a DOCX section from accepted items | |
+
+### The project document (Step 8)
+
+`pipeline/project_doc.py`, run by **Write the document** (`POST /projects/{id}/document`), downloaded
+as Word (`GET /projects/{id}/document.docx`). It follows the blueprint's structure:
+
+1. **Project overview:** sheets and series, register coverage (uploaded / missing / not in the
+   register), unit series with their counts, utility systems.
+2. **Legend and conventions:** line-number and drawing-number formats, every code table with the
+   codes still undefined, the gaps the legend leaves open.
+3. **One chapter per series** (100 MSM1, 110 MSM2, 200 ...), named from the sheet titles, or the
+   pack's series name when titles disagree (600: Utility), with how it connects to other drawings.
+4. **One section per drawing**, always in the same shape: what it shows and what it receives and
+   sends (from paired connectors), a picture of the sheet, equipment, lines, each control loop in
+   one sentence (`PIC-1711 (DCS) controls pressure through PV-1711, measured by PT-1711`), safety
+   devices (relief and safety valves, rupture disks, trip switches, car-sealed valves), interfaces
+   with other drawings, quantities, and open items.
+5. **Cross-sheet views:** utility consumers per header, lines that run across sheets, loop index.
+6. **Appendices:** take-off by level (project, plant, series, sheet), valve list, equipment list,
+   instrument index, line list, QA log.
+
+Text comes from templates filled with facts, not from a language model (drawings are not sent to one
+until the client agrees), so every tag and number traces to a sheet. Tables use accepted items only;
+every total also shows what still waits for review (`3679 (+582)`). Fluids are named only when
+they are codes in the rulebook (a stray letter read next to a connector is left out). Equipment
+types and valve specs read "not defined" until an engineer defines the prefixes and codes in
+the Rulebook tab. A safety statement opens the document.
+
+**Kaneka set:** 75 drawings in 13 chapters, about 15 s, 3.1 MB with a picture of every sheet; 333
+tables. Not done yet: notes written on the drawings, relief-valve set points, floor levels (1FL/2FL),
+PDF output, and Excel registers.
 
 ### The cross-sheet graph (Step 7)
 
@@ -200,7 +232,8 @@ services/core/        Python: FastAPI API, Arq worker, pipeline (one package: dr
     pipeline/         pure functions: probe, register, drawing_no, line_number,
                       glyphs (stroke text), glyph_label (OCR voting), text_layer, geometry,
                       legend_text + legend (legend sheets), rulebook (pack vs legend, gaps),
-                      graph (connectors across sheets, lines per plant, loops, QA)
+                      graph (connectors across sheets, lines per plant, loops, QA),
+                      project_doc (the project document)
     evaluate.py       score line-number recovery against a reference sheet
     packs/kaneka/     legend.json: the Kaneka legend as data
     worker/           jobs (inline or Arq), one job per sheet

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { use, useMemo, useRef, useState } from "react";
 import { ExtractBar, SheetItemsPanel } from "@/components/extraction";
+import { DocumentBar } from "@/components/document";
 import { GraphBar, NetworkPanel } from "@/components/graph";
 import { Rulebook } from "@/components/rulebook";
 import { GlyphsPanel, SheetTextPanel, TextLayerBar } from "@/components/text-layer";
@@ -36,7 +37,8 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       q.state.data?.text_status === "decoding" ||
       q.state.data?.legend_status === "running" ||
       q.state.data?.extract_status === "running" ||
-      q.state.data?.graph_status === "running"
+      q.state.data?.graph_status === "running" ||
+      q.state.data?.document_status === "running"
         ? 3000
         : false,
   });
@@ -66,6 +68,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       {project.data && (sheets.data?.length ?? 0) > 0 && <TextLayerBar project={project.data} />}
       {project.data && (sheets.data?.length ?? 0) > 0 && <ExtractBar project={project.data} />}
       {project.data && (sheets.data?.length ?? 0) > 0 && <GraphBar project={project.data} />}
+      {project.data && (sheets.data?.length ?? 0) > 0 && <DocumentBar project={project.data} />}
 
       <nav className="flex gap-1 overflow-x-auto border-b border-line text-sm">
         {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (

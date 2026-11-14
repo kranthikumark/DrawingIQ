@@ -35,8 +35,12 @@ async def build_graph(ctx, project_id: str) -> None:
     await asyncio.to_thread(tasks.build_graph, uuid.UUID(project_id))
 
 
+async def build_document(ctx, project_id: str) -> None:
+    await asyncio.to_thread(tasks.build_document, uuid.UUID(project_id))
+
+
 class WorkerSettings:
-    functions = (ingest_file, process_sheet, build_text_layer, extract_legend, extract_sheets, build_graph)
+    functions = (ingest_file, process_sheet, build_text_layer, extract_legend, extract_sheets, build_graph, build_document)
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     max_jobs = 8
     max_tries = 3

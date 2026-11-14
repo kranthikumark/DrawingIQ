@@ -79,6 +79,9 @@ class Project(Base):
     # cross-sheet graph (step 7)
     graph_status: Mapped[str] = mapped_column(String(20), default="idle", server_default="idle")
     graph_report: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    # the project document (step 8)
+    document_status: Mapped[str] = mapped_column(String(20), default="idle", server_default="idle")
+    document_report: Mapped[dict[str, Any] | None] = mapped_column(Json)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     files: Mapped[list["SourceFile"]] = relationship(back_populates="project", cascade="all, delete-orphan")

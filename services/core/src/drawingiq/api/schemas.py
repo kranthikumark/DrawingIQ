@@ -34,6 +34,8 @@ class ProjectSummary(ProjectOut):
     extract_report: dict[str, Any] | None
     graph_status: str = "idle"
     graph_report: dict[str, Any] | None = None
+    document_status: str = "idle"
+    document_report: dict[str, Any] | None = None
 
 
 class FileOut(BaseModel):

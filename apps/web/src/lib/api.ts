@@ -24,6 +24,21 @@ export interface ProjectSummary {
   extract_report: { error?: string; sheets?: number; templates?: number; totals?: Record<string, number> } | null;
   graph_status: "idle" | "running" | "done" | "failed";
   graph_report: GraphReport | null;
+  document_status: "idle" | "running" | "done" | "failed";
+  document_report: DocumentReport | null;
+}
+
+export interface DocumentReport {
+  error?: string;
+  sheets?: number;
+  chapters?: number;
+  bytes?: number;
+  seconds?: number;
+  graph_built?: boolean;
+  generated?: string;
+  accepted?: Record<string, number>;
+  pending?: number;
+  findings?: number;
 }
 
 export interface GraphReport {
@@ -454,6 +469,8 @@ export const api = {
     }),
   runExtract: (id: string) => request<ProjectSummary>(`/projects/${id}/extract`, { method: "POST" }),
   sheetItems: (sheetId: string) => request<SheetItems>(`/sheets/${sheetId}/items`),
+  runDocument: (id: string) => request<ProjectSummary>(`/projects/${id}/document`, { method: "POST" }),
+  projectDocument: (id: string) => `${API_URL}/projects/${id}/document.docx`,
   runGraph: (id: string) => request<ProjectSummary>(`/projects/${id}/graph`, { method: "POST" }),
   graph: (id: string) => request<Graph>(`/projects/${id}/graph`),
   traceLine: (id: string, lineNo: string, plant?: string) =>

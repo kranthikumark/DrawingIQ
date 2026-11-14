@@ -94,6 +94,7 @@ def _summary(db: Session, p: Project) -> S.ProjectSummary:
         legend_status=p.legend_status or "idle", legend_report=p.legend_report,
         extract_status=p.extract_status or "idle", extract_report=p.extract_report,
         graph_status=p.graph_status or "idle", graph_report=p.graph_report,
+        document_status=p.document_status or "idle", document_report=p.document_report,
     )
 
 
@@ -850,3 +851,34 @@ def sheet_connections(sheet_id: uuid.UUID, db: DB) -> dict[str, Any]:
         "broken": mine(g["pairing"]["broken"]),
         "findings": [f for f in g["findings"] if any(w.get("drawing_no") == sh.drawing_no for w in f["where"])],
     }
+
+
+# ---------------------------------------------------------------- step 8: the project document
+
+@app.post("/projects/{project_id}/document", response_model=S.ProjectSummary, status_code=202)
+async def run_document(project_id: uuid.UUID, background: BackgroundTasks, db: DB):
+    """Write the drawing-by-drawing project document from accepted items and the cross-sheet graph."""
+    p = _project(db, project_id)
+    if p.document_status == "running":
+        raise HTTPException(409, "the document is already being written")
+    if p.extract_status != "done":
+        raise HTTPException(400, "extract the sheets first: the document is written from what extraction found")
+    p.document_status = "running"
+    db.commit()
+    await queue.enqueue_document(p.id, background)
+    return _summary(db, p)
+
+
+@app.get("/projects/{project_id}/document.docx")
+def project_document(project_id: uuid.UUID, db: DB):
+    """The last generated project document."""
+    from drawingiq.pipeline.report import safe_filename
+
+    p = _project(db, project_id)
+    data = get_storage().get_optional(tasks.document_key(p.id))
+    if data is None:
+        raise HTTPException(404, "the project document has not been written yet")
+    stamp = ((p.document_report or {}).get("generated") or "")[:10]
+    name = safe_filename(f"{p.name} P&ID project document {stamp}".strip()) + ".docx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

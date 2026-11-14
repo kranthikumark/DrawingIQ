@@ -6,6 +6,7 @@ build_text_layer  one per project: glyph dictionary, then decoded text + geometr
 extract_legend    one per project: symbols and code tables from the legend sheets (rulebook)
 extract_sheets    one per project: instruments, valves, tags and links on every drawing (step 5)
 build_graph       one per project: connectors paired across sheets, lines, loops, QA (step 7)
+build_document    one per project: the drawing-by-drawing project document (step 8)
 """
 
 import hashlib
@@ -632,4 +633,81 @@ def build_graph(project_id: uuid.UUID) -> None:
     except Exception as exc:
         log.exception("graph build failed for project %s", project_id)
         _set_graph_status(project_id, "failed", {"error": f"{type(exc).__name__}: {exc}"})
+        raise
+
+
+# ---------------------------------------------------------------- step 8: the project document
+
+def document_key(project_id: uuid.UUID, name: str = "document.docx") -> str:
+    return f"projects/{project_id}/{name}"
+
+
+def _set_document_status(project_id: uuid.UUID, status: str, report: dict | None = None) -> None:
+    with SessionLocal() as s:
+        p = s.get(Project, project_id)
+        p.document_status = status
+        if report is not None:
+            p.document_report = report
+        s.commit()
+
+
+def sheet_thumbnail(page: pymupdf.Page, dpi: int = 80) -> bytes:
+    """A small grey PNG of the whole sheet; hairlines thickened so they survive the scale."""
+    import io
+
+    from PIL import Image, ImageFilter
+
+    pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+    img = Image.frombytes("L", (pix.width, pix.height), pix.samples).filter(ImageFilter.MinFilter(3)).quantize(8)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+def build_document(project_id: uuid.UUID, thumbnails: bool = True) -> None:
+    """The drawing-by-drawing project document, from accepted items and the cross-sheet graph."""
+    import time
+
+    from drawingiq.pipeline.project_doc import build_facts, project_docx
+
+    _set_document_status(project_id, "running")
+    try:
+        t0 = time.time()
+        with SessionLocal() as s:
+            project = s.get(Project, project_id)
+            sheets = [sh for sh in _text_sheets(s, project_id) if sh.file.role == FileRole.drawings and sh.drawing_no]
+            nodes: dict[uuid.UUID, list[dict]] = defaultdict(list)
+            for n in s.scalars(select(Node).where(Node.project_id == project_id, Node.type != "Connector")):
+                nodes[n.sheet_id].append({"id": str(n.id), "type": n.type, "key": n.key, "attrs": n.attrs or {},
+                                          "review_state": str(n.review_state.value), "confidence": n.confidence})
+            sheet_rows = [{"id": str(sh.id), "drawing_no": sh.drawing_no, "title": sh.title, "series": sh.series,
+                           "unit_series": sh.unit_series, "source_file": sh.file.filename, "page": sh.page_index + 1,
+                           "nodes": nodes.get(sh.id, [])} for sh in sheets]
+            register = [{"row_no": e.row_no, "drawing_no": e.drawing_no, "description": e.description,
+                         "variant": e.variant}
+                        for e in s.scalars(select(RegisterEntry).where(RegisterEntry.project_id == project_id))]
+            facts = build_facts({"name": project.name, "client": project.client, "pack": project.pack},
+                                sheet_rows, register, load_json(graph_key(project_id)))
+            thumbs: dict[str, bytes] = {}
+            if thumbnails:
+                docs: dict[uuid.UUID, pymupdf.Document] = {}
+                for sh in sheets:
+                    if sh.file_id not in docs:
+                        docs[sh.file_id] = open_pdf(sh.file)
+                    thumbs[sh.drawing_no] = sheet_thumbnail(docs[sh.file_id][sh.page_index])
+        data = project_docx(facts, thumbs)
+        get_storage().put(document_key(project_id), data,
+                          "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        save_json(document_key(project_id, "document_facts.json"), facts)
+        t = facts["takeoff"]["project"]
+        report = {"sheets": len(sheet_rows), "chapters": len(facts["chapters"]), "bytes": len(data),
+                  "seconds": round(time.time() - t0, 1), "graph_built": facts["graph_built"],
+                  "generated": facts["generated"],
+                  "accepted": {k: t[k] for k in ("line_numbers", "instruments", "valves", "fittings", "equipment")},
+                  "pending": sum(v for k, v in t.items() if k.endswith("_pending")),
+                  "findings": len(facts["findings"])}
+        _set_document_status(project_id, "done", report)
+    except Exception as exc:
+        log.exception("project document failed for project %s", project_id)
+        _set_document_status(project_id, "failed", {"error": f"{type(exc).__name__}: {exc}"})
         raise

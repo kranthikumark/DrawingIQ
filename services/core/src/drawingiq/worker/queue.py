@@ -64,3 +64,10 @@ async def enqueue_graph(project_id: uuid.UUID, background: BackgroundTasks) -> N
         background.add_task(tasks.build_graph, project_id)
     else:
         await _arq_enqueue("build_graph", project_id)
+
+
+async def enqueue_document(project_id: uuid.UUID, background: BackgroundTasks) -> None:
+    if get_settings().jobs_inline:
+        background.add_task(tasks.build_document, project_id)
+    else:
+        await _arq_enqueue("build_document", project_id)
