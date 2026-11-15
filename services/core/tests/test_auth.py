@@ -19,6 +19,7 @@ def locked(client, monkeypatch):
     with SessionLocal() as s:
         auth.set_password(s, EMAIL, PASSWORD)
     auth.limiter.fails.clear()
+    auth.all_limiter.fails.clear()
     client.cookies.clear()
     yield client
     client.cookies.clear()
@@ -93,3 +94,13 @@ def test_first_user_from_environment(client, monkeypatch):
         assert auth.find_user(s, "admin@example.com") is not None
         auth.seed_from_env(s)                                     # only when there are no users
         assert len(s.query(User).all()) == 1
+
+
+def test_behind_a_proxy_each_visitor_is_limited_separately_and_cookies_are_secure(locked):
+    bad = {"email": EMAIL, "password": "wrong-password"}
+    for _ in range(5):
+        locked.post("/auth/login", json=bad, headers={"X-Forwarded-For": "203.0.113.7, 10.0.0.1"})
+    assert locked.post("/auth/login", json=bad, headers={"X-Forwarded-For": "203.0.113.7"}).status_code == 429
+    r = locked.post("/auth/login", json={"email": EMAIL, "password": PASSWORD},
+                    headers={"X-Forwarded-For": "198.51.100.2", "X-Forwarded-Proto": "https"})
+    assert r.status_code == 200 and "secure" in r.headers["set-cookie"].lower()

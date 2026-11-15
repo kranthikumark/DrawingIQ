@@ -149,6 +149,17 @@ class LoginLimiter:
 
 
 limiter = LoginLimiter()
+all_limiter = LoginLimiter(limit=30, window=60.0)     # every address together: a cap behind a proxy
+
+
+def client_address(request) -> str:
+    """The visitor's address. Behind the Vercel proxy and the tunnel every request arrives from the
+    tunnel, so the first X-Forwarded-For entry (set by the proxy) is the visitor; the overall cap in
+    all_limiter still holds if that header is made up."""
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 def main(argv: list[str]) -> None:

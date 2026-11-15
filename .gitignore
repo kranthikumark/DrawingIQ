@@ -14,3 +14,4 @@ data/
 *.db
 *.db.bak*
 *.tsbuildinfo
+.vercel/

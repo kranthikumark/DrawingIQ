@@ -1060,19 +1060,22 @@ class LoginBody(BaseModel):
 def login(body: LoginBody, request: Request, db: DB) -> JSONResponse:
     from drawingiq import auth
 
-    who = request.client.host if request.client else "unknown"
-    wait = auth.limiter.blocked(who)
+    who = auth.client_address(request)
+    wait = max(auth.limiter.blocked(who), auth.all_limiter.blocked("*"))
     if wait:
         raise HTTPException(429, f"too many attempts; try again in {int(wait) + 1} s")
     user = auth.find_user(db, body.email)
     if user is None or not auth.verify_password(body.password, user.password_hash):
         auth.limiter.fail(who)
+        auth.all_limiter.fail("*")
         raise HTTPException(401, "email or password is not right")
     auth.limiter.clear(who)
     auth.touch_login(db, user)
     resp = JSONResponse({"email": user.email})
+    # Secure when the request reached us over HTTPS (a tunnel or proxy says so in X-Forwarded-Proto)
+    secure = get_settings().cookie_secure or request.headers.get("x-forwarded-proto", "").startswith("https")
     resp.set_cookie(auth.COOKIE, auth.make_token(user), max_age=get_settings().session_hours * 3600,
-                    httponly=True, samesite="lax", secure=get_settings().cookie_secure, path="/")
+                    httponly=True, samesite="lax", secure=secure, path="/")
     return resp
 
 

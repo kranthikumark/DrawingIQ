@@ -27,6 +27,23 @@ carried through each sheet's pipe network.
 | **Sheet viewer:** deep zoom (tiles rendered from the PDF up to 600 dpi) with every item boxed | |
 | **Review queue:** accept / correct / reject with keys, audit trail in `review_events`; counts and a DOCX section from accepted items | |
 
+### Hosting: Vercel + this Mac
+
+The web app runs on Vercel (https://drawingiq-blue.vercel.app); the backend, database and drawings
+stay on this Mac, reached through a Cloudflare tunnel. The browser only talks to the Vercel site:
+`next.config.ts` forwards `/api/*` to the backend (`API_ORIGIN`), so the sign-in cookie is the site's
+own. The backend cannot run on Vercel itself (about 330 MB of libraries, jobs of minutes, and it needs
+a lasting database and file storage).
+
+```bash
+cloudflared tunnel --url http://localhost:8000      # prints https://<name>.trycloudflare.com
+scripts/deploy-vercel.sh https://<name>.trycloudflare.com
+```
+
+The site works only while this Mac is on and running the backend and the tunnel. A quick tunnel's
+address changes when it restarts; deploy again with the new one (or use a named Cloudflare tunnel for a
+fixed address). Large PDF uploads may exceed Vercel's request size: upload at http://localhost:3000.
+
 ### Sign-in
 
 The app opens on a sign-in page (`/login`); every API route except `/health` and `/auth/*` needs a

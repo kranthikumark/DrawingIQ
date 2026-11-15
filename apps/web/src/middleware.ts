@@ -11,5 +11,6 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|_next/|favicon|.*\\.(?:png|svg|ico|jpg|webp)$).*)"],
+  // not /api: those requests go to the backend, which checks the session itself
+  matcher: ["/((?!login|api/|_next/|favicon|.*\\.(?:png|svg|ico|jpg|webp)$).*)"],
 };
