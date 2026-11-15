@@ -520,7 +520,7 @@ def _live(s, project_id: uuid.UUID, type_: str) -> list[Node]:
 
 
 def _update_valve_lines(s, sh: Sheet, items: dict) -> int:
-    """Copy each valve's line number onto its node; valves an engineer corrected are left as they are."""
+    """Copy each valve's line number and tag text onto its node; valves an engineer corrected are left as they are."""
     by_box = {tuple(round(x, 2) for x in v["rect"]): v for v in items.get("valves") or []}
     n = 0
     for node in s.scalars(select(Node).where(Node.sheet_id == sh.id, Node.type == "Valve",
@@ -532,6 +532,11 @@ def _update_valve_lines(s, sh: Sheet, items: dict) -> int:
         if attrs.get("line_number") != v.get("line_number") or attrs.get("line_source") != v.get("line_source"):
             attrs["line_number"], attrs["line_source"] = v.get("line_number"), v.get("line_source")
             node.attrs = attrs
+        tag = v.get("tag") or {}
+        if tag.get("text") and node.key != tag["text"]:      # the repaired tag text (not for corrected valves)
+            attrs = dict(node.attrs or {})
+            attrs.update(spec=tag.get("spec"), extra=tag.get("extra"))
+            node.key, node.attrs = tag["text"], attrs
         n += bool(v.get("line_number"))
     return n
 
@@ -540,6 +545,7 @@ def build_graph(project_id: uuid.UUID) -> None:
     """Connectors on every drawing, paired across sheets; lines merged; control loops; QA findings."""
     from drawingiq.models import Edge
     from drawingiq.pipeline import graph as G
+    from drawingiq.pipeline.extract import fix_valve_tags
     from drawingiq.pipeline.network import assign_lines
 
     _set_graph_status(project_id, "running")
@@ -572,6 +578,7 @@ def build_graph(project_id: uuid.UUID) -> None:
                 if text is None or items is None or seq is None:
                     continue
                 # line numbers through bends, tees and symbols (step 11), on the saved extraction
+                fix_valve_tags(items)               # tag text from the repaired parts (D not 0, CSO not CS0)
                 items = assign_lines(items)
                 save_json(sheet_json_key(sh, "items"), items)
                 sh.extract_stats = items["stats"]

@@ -338,7 +338,36 @@ class ValveTag:
     extra: str | None
     run: int
     rect: list[float]
-    text: str
+    text: str                       # as read from the drawing, look-alikes included
+
+    @property
+    def canonical(self) -> str:
+        return tag_text(self.size, self.type, self.spec, self.extra)
+
+
+def tag_text(size: str | None, type_: str, spec: str, extra: str | None) -> str:
+    """A valve tag written from its parts, after the look-alike repairs: 2"-VB-D, 1"-VB-D-CSO, VC-D-T-1711.
+
+    The stroke reader sometimes reads the spec letter D as a zero and the O of CSO as a zero
+    (VB-0, CS0); the parts are repaired in valve_tags(), and the text shown is built from them."""
+    return f"{size + '-' if size else ''}{type_}-{spec}{'-' + extra if extra else ''}"
+
+
+def fix_valve_tags(items: dict[str, Any]) -> int:
+    """Rewrite each linked valve tag's text from its repaired parts (saved extractions); returns how many changed."""
+    n = 0
+    for v in items.get("valves") or []:
+        tag = v.get("tag")
+        if not tag or not tag.get("type") or not tag.get("spec"):
+            continue
+        spec = re.sub(r"(?<=[A-Z])0|^0", "D", tag["spec"])
+        extra = re.sub(r"(?<=CS)0|(?<=L)0", "O", tag["extra"]) if tag.get("extra") else None
+        text = tag_text(tag.get("size"), tag["type"], spec, extra)
+        if tag.get("text") != text:
+            tag.setdefault("raw", tag.get("text"))
+            tag.update(text=text, spec=spec, extra=extra)
+            n += 1
+    return n
 
 
 def valve_tags(runs: list[dict[str, Any]]) -> list[ValveTag]:
@@ -373,7 +402,8 @@ def link_valve_tags(valves: list[dict[str, Any]], tags: list[ValveTag]) -> None:
         taken_v.add(vi)
         taken_t.add(ti)
         t = tags[ti]
-        valves[vi]["tag"] = {"text": t.text, "size": t.size, "type": t.type, "spec": t.spec, "extra": t.extra,
+        valves[vi]["tag"] = {"text": t.canonical, "raw": t.text, "size": t.size, "type": t.type, "spec": t.spec,
+                             "extra": t.extra,
                              "rect": [round(v, 2) for v in t.rect], "distance": round(d, 2)}
 
 
@@ -640,7 +670,7 @@ def extract_sheet(text: dict[str, Any], drawings: list[dict], text_seqnos: set[i
         "valves": valves,
         "fittings": fittings,
         "instrument_symbols": other,
-        "valve_tags_unlinked": [{"text": t.text, "rect": t.rect} for t in tags
+        "valve_tags_unlinked": [{"text": t.canonical, "raw": t.text, "rect": t.rect} for t in tags
                                 if not any(v.get("tag", {}).get("rect") == [round(x, 2) for x in t.rect] for v in valves)],
         "equipment": equipment,
         "references": references,

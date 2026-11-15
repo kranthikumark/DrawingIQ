@@ -185,3 +185,22 @@ def test_score_items():
     r = score_items(found, gold, key="tag")
     assert (r["matched"], r["recall"], r["precision"], r["tag_accuracy"]) == (2, 1.0, 0.6667, 0.5)
     assert r["wrong_tag"] == [("TI-1712", "TI-1711")]
+
+
+def test_valve_tag_text_is_built_from_the_repaired_parts():
+    from drawingiq.pipeline.extract import fix_valve_tags, tag_text, valve_tags
+
+    runs = [{"text": '1/2"-VB-0', "rect": [0, 0, 10, 3]}, {"text": '4"-VB-0-CS0', "rect": [0, 10, 10, 13]},
+            {"text": "VC-D-T-1711", "rect": [0, 20, 10, 23]}]
+    tags = valve_tags(runs)
+    assert [t.canonical for t in tags] == ['1/2"-VB-D', '4"-VB-D-CSO', "VC-D-T-1711"]
+    assert [t.text for t in tags] == ['1/2"-VB-0', '4"-VB-0-CS0', "VC-D-T-1711"]        # raw reading kept
+    assert tag_text(None, "VB", "D", None) == "VB-D"
+    # saved extractions: the stale text is rewritten, the raw reading kept, and a second pass changes nothing
+    items = {"valves": [{"tag": {"text": '2"-VB-0', "size": '2"', "type": "VB", "spec": "D", "extra": None}},
+                        {"tag": {"text": '1"-VB-D-CS0', "size": '1"', "type": "VB", "spec": "D", "extra": "CS0"}},
+                        {"tag": None}]}
+    assert fix_valve_tags(items) == 2
+    assert [v["tag"]["text"] for v in items["valves"][:2]] == ['2"-VB-D', '1"-VB-D-CSO']
+    assert items["valves"][0]["tag"]["raw"] == '2"-VB-0'
+    assert fix_valve_tags(items) == 0
