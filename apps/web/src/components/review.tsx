@@ -125,7 +125,7 @@ export function ReviewWorkspace({ projectId, sheetId }: { projectId: string; she
           )}
           <a
             href={api.sheetDocument(sheetId)}
-            className="rounded bg-ink px-3 py-2 font-medium text-white"
+            className="rounded-full bg-ink px-4 py-2 font-medium text-white"
             title="This drawing's section of the project document, from accepted items"
           >
             Download section (.docx)
@@ -277,7 +277,7 @@ function ItemCard({
       </dl>
       <div className="mt-3 flex gap-2">
         {key !== (node.key ?? "") ? (
-          <button className="flex-1 rounded bg-accent px-2 py-1.5 text-white disabled:opacity-50" disabled={busy}
+          <button className="flex-1 rounded-full bg-accent px-2 py-1.5 text-white disabled:opacity-50" disabled={busy}
             onClick={() => onAction("correct", key)}>
             Save correction
           </button>

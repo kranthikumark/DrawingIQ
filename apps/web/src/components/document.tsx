@@ -41,7 +41,7 @@ export function DocumentBar({ project }: { project: ProjectSummary }) {
         {status === "done" && (
           <a
             href={api.projectDocument(project.id)}
-            className="rounded border border-ink px-3 py-2 font-medium text-ink hover:bg-paper"
+            className="rounded-full border border-ink px-4 py-2 font-medium text-ink hover:bg-paper"
           >
             Document .docx
           </a>
@@ -49,13 +49,13 @@ export function DocumentBar({ project }: { project: ProjectSummary }) {
         {status === "done" && r?.registers && (
           <a
             href={api.projectRegisters(project.id)}
-            className="rounded border border-ink px-3 py-2 font-medium text-ink hover:bg-paper"
+            className="rounded-full border border-ink px-4 py-2 font-medium text-ink hover:bg-paper"
           >
             Registers .xlsx
           </a>
         )}
         <button
-          className="rounded bg-ink px-3 py-2 font-medium text-white disabled:opacity-50"
+          className="rounded-full bg-ink px-4 py-2 font-medium text-white disabled:opacity-50"
           disabled={!ready || running || run.isPending}
           onClick={() => run.mutate()}
         >

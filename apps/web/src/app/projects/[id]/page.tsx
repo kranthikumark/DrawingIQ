@@ -1,26 +1,43 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { use, useMemo, useRef, useState } from "react";
-import { ExtractBar, SheetItemsPanel } from "@/components/extraction";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, use, useMemo, useRef, useState } from "react";
 import { DocumentBar } from "@/components/document";
-import { GraphBar, NetworkPanel } from "@/components/graph";
+import { SheetItemsPanel } from "@/components/extraction";
+import { NetworkPanel } from "@/components/graph";
+import { Icon } from "@/components/icons";
+import { PipelineCard, ProjectResults, projectStage, WorkspaceCards } from "@/components/project-overview";
 import { Rulebook } from "@/components/rulebook";
-import { GlyphsPanel, SheetTextPanel, TextLayerBar } from "@/components/text-layer";
-import { api, type FileRole, type Sheet } from "@/lib/api";
+import { SECTIONS, type Section } from "@/components/shell";
+import { GlyphsPanel, SheetTextPanel } from "@/components/text-layer";
+import { Badge, Hero, Initials, Pill, PillLink, SectionTitle } from "@/components/ui";
+import { api, type FileRole, type ProjectSummary, type Sheet } from "@/lib/api";
 
-type Tab = "sheets" | "coverage" | "glyphs" | "rulebook" | "network";
-const TAB_LABEL: Record<Tab, string> = {
-  sheets: "Sheets",
-  coverage: "Register coverage",
-  glyphs: "Glyphs",
-  rulebook: "Rulebook",
-  network: "Network",
+const BLURB: Record<Section, string> = {
+  overview: "",
+  sheets: "Every page of the drawing sets, with what was read from it. Open a sheet to see its text and items.",
+  review: "Items the app was unsure of, by sheet, most first. Accept, correct or reject each in the viewer.",
+  network: "Off-sheet connectors paired across drawings, lines traced through sheets, control loops and QA findings.",
+  documents: "The project document, drawing by drawing, and the Excel registers, written from accepted items.",
+  rulebook: "The legend as data: code tables, symbols and the questions it leaves open.",
+  glyphs: "The stroke font as a dictionary of glyph shapes. Name a shape once and every sheet re-reads it.",
+  coverage: "The drawing register against the uploaded sheets: what is present, missing or unregistered.",
 };
 
 export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [tab, setTab] = useState<Tab>("sheets");
+  return (
+    <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
+      <Workspace id={id} />
+    </Suspense>
+  );
+}
+
+function Workspace({ id }: { id: string }) {
+  const params = useSearchParams();
+  const section = (SECTIONS.some((s) => s.key === params.get("tab")) ? params.get("tab") : "overview") as Section;
   const qc = useQueryClient();
   const project = useQuery({
     queryKey: ["project", id],
@@ -30,6 +47,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       if (p.legend_status !== "running") qc.invalidateQueries({ queryKey: ["rulebook", id] });
       if (p.extract_status === "done") qc.invalidateQueries({ queryKey: ["sheets", id] });
       if (p.graph_status === "done") qc.invalidateQueries({ queryKey: ["graph", id] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
       return p;
     },
     refetchInterval: (q) =>
@@ -51,44 +69,190 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   });
 
   const busy = sheets.data?.filter((s) => s.status === "queued" || s.status === "processing").length ?? 0;
+  const p = project.data;
+  if (project.error) return <p className="text-sm text-bad">{project.error.message}</p>;
+  if (!p) return <p className="text-sm text-muted">Loading…</p>;
+  const stage = projectStage(p);
+  const hasSheets = (sheets.data?.length ?? 0) > 0;
 
+  if (section === "overview")
+    return (
+      <div className="space-y-12">
+        <Hero
+          title={p.name}
+          eyebrow={
+            <Link href="/" className="hover:text-ink">
+              Projects
+            </Link>
+          }
+          right={
+            <div className="flex items-center gap-5">
+              <div className="text-right">
+                <p className="text-2xl font-semibold tracking-tight sm:text-3xl">{p.client ?? "No client"}</p>
+                <p className="mt-1 text-muted">
+                  {sheets.data?.length ?? 0} pages
+                  {busy > 0 && <span className="text-warn"> · processing {busy}</span>}
+                </p>
+              </div>
+              <Initials text={p.name} badge={stage.label} />
+            </div>
+          }
+        />
+        <section>
+          <SectionTitle aside={<Upload projectId={id} />}>Run the pipeline</SectionTitle>
+          {hasSheets ? (
+            <PipelineCard p={p} />
+          ) : (
+            <p className="rounded-2xl border border-dashed border-line p-8 text-center text-muted">
+              Upload the legend PDF first, then the drawing sets.
+            </p>
+          )}
+        </section>
+        {hasSheets && (
+          <section>
+            <SectionTitle>Explore your workspace</SectionTitle>
+            <WorkspaceCards p={p} />
+          </section>
+        )}
+        {p.text_status === "done" && <ProjectResults p={p} />}
+      </div>
+    );
+
+  const meta = SECTIONS.find((s) => s.key === section)!;
+  const I = Icon[meta.icon];
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">{project.data?.name ?? "…"}</h1>
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
+        <div className="min-w-0">
           <p className="text-sm text-muted">
-            {project.data?.client ?? ""} · {sheets.data?.length ?? 0} pages
-            {busy > 0 && <span className="text-warn"> · processing {busy}</span>}
+            <Link href={`/projects/${id}`} className="hover:text-ink">
+              {p.name}
+            </Link>
           </p>
+          <h1 className="mt-1 flex items-center gap-3 text-3xl font-semibold tracking-tight">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-soft text-ok">
+              <I className="h-5 w-5" />
+            </span>
+            {meta.label === "Outputs" ? "Document and registers" : meta.label}
+          </h1>
+          <p className="mt-2 max-w-2xl text-muted">{BLURB[section]}</p>
         </div>
-        <Upload projectId={id} />
-      </section>
+        <div className="flex items-center gap-3">
+          <Badge tone={stage.tone}>{stage.label}</Badge>
+          {section === "sheets" && <Upload projectId={id} />}
+        </div>
+      </header>
 
-      {project.data && (sheets.data?.length ?? 0) > 0 && <TextLayerBar project={project.data} />}
-      {project.data && (sheets.data?.length ?? 0) > 0 && <ExtractBar project={project.data} />}
-      {project.data && (sheets.data?.length ?? 0) > 0 && <GraphBar project={project.data} />}
-      {project.data && (sheets.data?.length ?? 0) > 0 && <DocumentBar project={project.data} />}
+      {section === "sheets" && <SheetsTable sheets={sheets.data ?? []} loading={sheets.isLoading} />}
+      {section === "review" && <ReviewQueue projectId={id} sheets={sheets.data ?? []} />}
+      {section === "coverage" && <CoveragePanel projectId={id} refreshKey={sheets.dataUpdatedAt} />}
+      {section === "glyphs" && <GlyphsPanel project={p} />}
+      {section === "rulebook" && <Rulebook project={p} />}
+      {section === "network" && <NetworkPanel project={p} />}
+      {section === "documents" && <Outputs p={p} />}
+    </div>
+  );
+}
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-line text-sm">
-        {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-4 py-2 ${
-              tab === t ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"
-            }`}
-          >
-            {TAB_LABEL[t]}
-          </button>
+function ReviewQueue({ projectId, sheets }: { projectId: string; sheets: Sheet[] }) {
+  const pending = useQuery({
+    queryKey: ["pending", projectId],
+    queryFn: () => api.nodes(projectId, undefined, "needs_review"),
+  });
+  const rows = useMemo(() => {
+    const by = new Map<string, Record<string, number>>();
+    for (const n of pending.data ?? []) {
+      if (!n.sheet_id || n.type === "Connector") continue;   // connectors are checked under Network
+      const r = by.get(n.sheet_id) ?? {};
+      r[n.type] = (r[n.type] ?? 0) + 1;
+      by.set(n.sheet_id, r);
+    }
+    return sheets
+      .filter((s) => by.has(s.id))
+      .map((s) => ({ s, kinds: by.get(s.id)!, total: Object.values(by.get(s.id)!).reduce((a, b) => a + b, 0) }))
+      .sort((a, b) => b.total - a.total);
+  }, [pending.data, sheets]);
+  const total = rows.reduce((n, r) => n + r.total, 0);
+  const max = rows[0]?.total ?? 1;
+
+  if (pending.isLoading) return <p className="text-sm text-muted">Loading the queue…</p>;
+  if (pending.error) return <p className="text-sm text-bad">{pending.error.message}</p>;
+  if (!rows.length) return <p className="rounded-2xl bg-paper p-8 text-center text-muted">Nothing waits for review.</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-muted">
+        <span className="font-semibold text-ink">{total.toLocaleString()}</span> items on {rows.length} sheets. Off-sheet
+        connectors are checked under Network.
+      </p>
+      <ul className="divide-y divide-line rounded-2xl border border-line">
+        {rows.map(({ s, kinds, total: n }) => (
+          <li key={s.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 sm:px-5">
+            <div className="min-w-[180px] flex-1">
+              <p className="font-medium">{(s.drawing_no ?? `page ${s.page_index + 1}`).replace("KMS-PR-PID-", "")}</p>
+              <p className="truncate text-sm text-muted">{s.title ?? ""}</p>
+            </div>
+            <div className="hidden w-48 md:block">
+              <div className="h-2 overflow-hidden rounded-full bg-paper">
+                <div className="h-full rounded-full bg-gradient-to-r from-brand to-lime" style={{ width: `${(100 * n) / max}%` }} />
+              </div>
+            </div>
+            <p className="w-full text-sm text-muted sm:w-72">
+              {Object.entries(kinds)
+                .sort((a, b) => b[1] - a[1])
+                .map(([k, v]) => `${v} ${k === "LineNumber" ? "line nos." : k === "Equipment" ? "equipment" : k.toLowerCase() + (v > 1 ? "s" : "")}`)
+                .join(" · ")}
+            </p>
+            <span className="w-14 text-right text-lg font-semibold tabular-nums">{n}</span>
+            <PillLink href={`/projects/${projectId}/sheets/${s.id}`} kind="solid">
+              Review
+            </PillLink>
+          </li>
         ))}
-      </nav>
+      </ul>
+    </div>
+  );
+}
 
-      {tab === "sheets" && <SheetsTable sheets={sheets.data ?? []} loading={sheets.isLoading} />}
-      {tab === "coverage" && <CoveragePanel projectId={id} refreshKey={sheets.dataUpdatedAt} />}
-      {tab === "glyphs" && project.data && <GlyphsPanel project={project.data} />}
-      {tab === "rulebook" && project.data && <Rulebook project={project.data} />}
-      {tab === "network" && project.data && <NetworkPanel project={project.data} />}
+function Outputs({ p }: { p: ProjectSummary }) {
+  const r = p.document_report;
+  const rows = r?.registers?.rows ?? {};
+  return (
+    <div className="space-y-8">
+      <div className="rounded-2xl bg-paper px-5 py-4 [&>div]:border-0 [&>div]:bg-transparent [&>div]:p-0">
+        <DocumentBar project={p} />
+      </div>
+      {p.document_status === "done" && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-2xl border border-line p-6">
+            <h3 className="text-lg font-semibold">Project document (.docx)</h3>
+            <p className="mt-1 text-muted">
+              {r?.sheets} drawings in {r?.chapters} chapters: overview and register coverage, legend conventions, one
+              section per drawing, cross-sheet views and appendices.
+            </p>
+            <div className="mt-4">
+              <PillLink href={api.projectDocument(p.id)} kind="solid" external>
+                Download Word
+              </PillLink>
+            </div>
+          </div>
+          <div className="rounded-2xl border border-line p-6">
+            <h3 className="text-lg font-semibold">Registers (.xlsx)</h3>
+            <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-muted">
+              {Object.entries(rows).map(([k, v]) => (
+                <li key={k} className="flex justify-between gap-2">
+                  <span>{k}</span>
+                  <span className="tabular-nums text-ink">{v.toLocaleString()}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4">
+              <PillLink href={api.projectRegisters(p.id)} kind="solid" external>
+                Download Excel
+              </PillLink>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -117,20 +281,17 @@ function Upload({ projectId }: { projectId: string }) {
     <div className="flex flex-col items-end gap-1">
       <div className="flex items-center gap-2">
         <select
-          className="rounded border border-line bg-white px-2 py-2 text-sm"
+          className="rounded-full border border-line bg-white px-3 py-2 text-sm"
           value={role}
           onChange={(e) => setRole(e.target.value as FileRole)}
         >
           <option value="legend">Legend / register PDF</option>
           <option value="drawings">Drawing set PDF</option>
         </select>
-        <button
-          className="rounded bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          onClick={() => input.current?.click()}
-          disabled={upload.isPending}
-        >
+        <Pill kind="solid" onClick={() => input.current?.click()} disabled={upload.isPending}>
+          <Icon.upload className="h-4 w-4" />
           Upload PDFs
-        </button>
+        </Pill>
         <input
           ref={input}
           type="file"

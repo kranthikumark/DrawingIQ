@@ -52,7 +52,7 @@ export function GraphBar({ project }: { project: ProjectSummary }) {
         </p>
       </div>
       <button
-        className="rounded bg-ink px-3 py-2 font-medium text-white disabled:opacity-50"
+        className="rounded-full bg-ink px-4 py-2 font-medium text-white disabled:opacity-50"
         disabled={!ready || running || run.isPending}
         onClick={() => run.mutate()}
       >
@@ -248,7 +248,7 @@ function Trace({ projectId, graph }: { projectId: string; graph: Graph }) {
           placeholder='Line number, e.g. 702032 or RW-2"-A1-IV-C30-702032'
           className="w-96 max-w-full rounded border border-line px-3 py-1.5 text-sm"
         />
-        <button className="rounded bg-ink px-3 py-1.5 text-sm font-medium text-white">Trace</button>
+        <button className="rounded-full bg-ink px-4 py-1.5 text-sm font-medium text-white">Trace</button>
         {examples.length > 0 && (
           <span className="text-xs text-muted">
             Try{" "}

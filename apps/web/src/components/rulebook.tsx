@@ -127,7 +127,7 @@ function LegendBar({ project, data }: { project: ProjectSummary; data: RulebookD
           </p>
         </div>
         <button
-          className="rounded bg-ink px-3 py-2 font-medium text-white disabled:opacity-50"
+          className="rounded-full bg-ink px-4 py-2 font-medium text-white disabled:opacity-50"
           disabled={running || run.isPending}
           onClick={() => run.mutate()}
         >
@@ -154,12 +154,12 @@ function LegendBar({ project, data }: { project: ProjectSummary; data: RulebookD
             </p>
           </div>
           {data.confirmed ? (
-            <button className="rounded border border-line px-3 py-2" onClick={() => confirm.mutate(false)}>
+            <button className="rounded-full border border-line px-4 py-2" onClick={() => confirm.mutate(false)}>
               Reopen for edits
             </button>
           ) : (
             <button
-              className="rounded border border-ok px-3 py-2 font-medium text-ok hover:bg-green-50 disabled:opacity-50"
+              className="rounded-full border border-ok px-4 py-2 font-medium text-ok hover:bg-green-50 disabled:opacity-50"
               disabled={confirm.isPending}
               onClick={() => {
                 if (open === 0 || window.confirm(`${open} questions or differences are still open. Confirm the pack anyway?`))
@@ -212,7 +212,7 @@ function TablesView({ projectId, data }: { projectId: string; data: RulebookData
           value={newTable}
           onChange={(e) => setNewTable(e.target.value)}
         />
-        <button className="rounded border border-line px-3 py-1.5 disabled:opacity-50" disabled={!newTable.trim()}>
+        <button className="rounded-full border border-line px-4 py-1.5 disabled:opacity-50" disabled={!newTable.trim()}>
           Add table
         </button>
         {add.error && <span className="text-bad">{add.error.message}</span>}
@@ -377,7 +377,7 @@ function EntryRow({ projectId, table, row }: { projectId: string; table: string;
           />
           {dirty && (
             <button
-              className="rounded bg-ink px-2 py-1 text-xs text-white"
+              className="rounded-full bg-ink px-2 py-1 text-xs text-white"
               onClick={() => edit.mutate({ meaning: draft, set_meaning: true, confirmed: true })}
             >
               Save
@@ -708,7 +708,7 @@ function GapCard({ projectId, gap }: { projectId: string; gap: Gap }) {
           onChange={(e) => setAnswer(e.target.value)}
         />
         {answer !== null && answer !== (gap.answer ?? "") && (
-          <button className="rounded border border-line px-3 py-1.5 text-sm" onClick={() => save.mutate(gap.resolved)}>
+          <button className="rounded-full border border-line px-4 py-1.5 text-sm" onClick={() => save.mutate(gap.resolved)}>
             Save note
           </button>
         )}

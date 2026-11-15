@@ -37,7 +37,7 @@ export function ExtractBar({ project }: { project: ProjectSummary }) {
         </p>
       </div>
       <button
-        className="rounded bg-ink px-3 py-2 font-medium text-white disabled:opacity-50"
+        className="rounded-full bg-ink px-4 py-2 font-medium text-white disabled:opacity-50"
         disabled={!ready || running || run.isPending}
         onClick={() => run.mutate()}
       >
@@ -76,7 +76,7 @@ export function SheetItemsPanel({ sheet }: { sheet: Sheet }) {
           </a>
           <Link
             href={`/projects/${projectId}/sheets/${sheet.id}`}
-            className="rounded bg-ink px-3 py-1.5 font-medium text-white"
+            className="rounded-full bg-ink px-4 py-1.5 font-medium text-white"
           >
             Open viewer and review
           </Link>

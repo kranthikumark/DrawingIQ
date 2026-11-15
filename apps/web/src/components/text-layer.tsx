@@ -37,7 +37,7 @@ export function TextLayerBar({ project }: { project: ProjectSummary }) {
       <div className="flex gap-2">
         {project.text_status === "done" && (
           <button
-            className="rounded border border-line px-3 py-2 disabled:opacity-50"
+            className="rounded-full border border-line bg-white px-4 py-2 disabled:opacity-50"
             disabled={busy || run.isPending}
             onClick={() => run.mutate(false)}
             title="Apply glyph labels: re-read all sheets without re-running OCR"
@@ -46,7 +46,7 @@ export function TextLayerBar({ project }: { project: ProjectSummary }) {
           </button>
         )}
         <button
-          className="rounded bg-ink px-3 py-2 font-medium text-white disabled:opacity-50"
+          className="rounded-full bg-ink px-4 py-2 font-medium text-white disabled:opacity-50"
           disabled={busy || run.isPending}
           onClick={() => run.mutate(true)}
         >
@@ -243,7 +243,7 @@ function GlyphCard({ projectId, glyph }: { projectId: string; glyph: Glyph }) {
           onChange={(e) => setValue(e.target.value)}
           aria-label="Character"
         />
-        <button className="rounded bg-accent px-3 py-1 text-sm text-white disabled:opacity-50" disabled={save.isPending}>
+        <button className="rounded-full bg-accent px-4 py-1 text-sm text-white disabled:opacity-50" disabled={save.isPending}>
           Save
         </button>
         <button

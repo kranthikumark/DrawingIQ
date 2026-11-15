@@ -42,9 +42,49 @@ export interface DocumentReport {
   registers?: { bytes: number; rows: Record<string, number> };
 }
 
+export interface AIProvider {
+  provider: string;
+  label: string;
+  kind: "openai" | "gemini" | "azure" | "anthropic";
+  note: string;
+  key_url: string;
+  needs: string[];
+  default_base_url: string | null;
+  default_model: string | null;
+  suggested_models: string[];
+  configured: boolean;
+  key_hint: string | null;
+  enabled: boolean;
+  is_default: boolean;
+  model: string | null;
+  base_url: string | null;
+  options: Record<string, string>;
+  status: "untested" | "ok" | "failed";
+  status_detail: string | null;
+  models_available: string[];
+  checked_at: string | null;
+}
+
+export interface AISettings {
+  providers: AIProvider[];
+  default: string | null;
+  policy: { allow_drawing_data: boolean };
+}
+
+export interface NodeLite {
+  id: string;
+  sheet_id: string | null;
+  type: string;
+  key: string | null;
+  attrs: Record<string, unknown>;
+  review_state: string;
+  confidence: number;
+}
+
 export interface GraphReport {
   error?: string;
   matching?: { matched: number; pairable: number; rate: number | null; label_mismatches: number; shared: number };
+  valves_on_line_number?: number;
   sheets?: number;
   connectors?: number;
   directions?: Record<string, number>;
@@ -474,6 +514,20 @@ export const api = {
   runDocument: (id: string) => request<ProjectSummary>(`/projects/${id}/document`, { method: "POST" }),
   projectDocument: (id: string) => `${API_URL}/projects/${id}/document.docx`,
   projectRegisters: (id: string) => `${API_URL}/projects/${id}/registers.xlsx`,
+  aiSettings: () => request<AISettings>("/settings/ai"),
+  saveAIProvider: (
+    provider: string,
+    body: { api_key?: string; clear_key?: boolean; model?: string; base_url?: string; options?: Record<string, string>; enabled?: boolean },
+  ) => json<AISettings>(`/settings/ai/providers/${provider}`, "PUT", body),
+  testAIProvider: (provider: string) => json<AISettings>(`/settings/ai/providers/${provider}/test`, "POST", {}),
+  setAIDefault: (provider: string | null) => json<AISettings>("/settings/ai/default", "PUT", { provider }),
+  setAIPolicy: (allow_drawing_data: boolean) => json<AISettings>("/settings/ai/policy", "PUT", { allow_drawing_data }),
+  tryAI: (prompt: string, provider?: string) =>
+    json<{ provider: string; label: string; model: string | null; answer: string }>("/settings/ai/try", "POST", { prompt, provider }),
+  nodes: (id: string, type?: string, reviewState?: string) =>
+    request<NodeLite[]>(
+      `/projects/${id}/nodes?limit=5000${type ? `&type=${type}` : ""}${reviewState ? `&review_state=${reviewState}` : ""}`,
+    ),
   runGraph: (id: string) => request<ProjectSummary>(`/projects/${id}/graph`, { method: "POST" }),
   graph: (id: string) => request<Graph>(`/projects/${id}/graph`),
   traceLine: (id: string, lineNo: string, plant?: string) =>
