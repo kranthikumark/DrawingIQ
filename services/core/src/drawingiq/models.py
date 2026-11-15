@@ -214,3 +214,30 @@ class ReviewEvent(Base):
     after: Mapped[dict[str, Any] | None] = mapped_column(Json)
     reviewer: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class AIProvider(Base):
+    """An AI model provider the engineer has configured (Settings). The API key is stored encrypted."""
+
+    __tablename__ = "ai_providers"
+    provider: Mapped[str] = mapped_column(String(40), primary_key=True)    # openai, gemini, copilot, ...
+    enabled: Mapped[bool] = mapped_column(default=True)
+    is_default: Mapped[bool] = mapped_column(default=False)
+    model: Mapped[str | None] = mapped_column(String(200))
+    base_url: Mapped[str | None] = mapped_column(String(500))
+    options: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)   # e.g. Azure deployment, api version
+    api_key_enc: Mapped[str | None] = mapped_column(Text)
+    key_hint: Mapped[str | None] = mapped_column(String(12))             # last characters, for display
+    status: Mapped[str] = mapped_column(String(20), default="untested")  # untested / ok / failed
+    status_detail: Mapped[str | None] = mapped_column(Text)
+    models_available: Mapped[list[str]] = mapped_column(Json, default=list)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class AppSetting(Base):
+    """Small application-wide settings (the AI data policy, ...)."""
+
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)

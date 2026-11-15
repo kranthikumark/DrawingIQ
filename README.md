@@ -27,6 +27,36 @@ carried through each sheet's pipe network.
 | **Sheet viewer:** deep zoom (tiles rendered from the PDF up to 600 dpi) with every item boxed | |
 | **Review queue:** accept / correct / reject with keys, audit trail in `review_events`; counts and a DOCX section from accepted items | |
 
+### AI model settings
+
+**Settings → AI models** (`/settings`) stores an API key per provider, tests it, and sets the default
+model the application calls: OpenAI, Google Gemini, Microsoft Copilot (through Azure OpenAI: Copilot
+has no public model API, so give an Azure OpenAI endpoint and deployment), xAI Grok, Meta Muse Spark
+(Meta Model API) and Anthropic Claude.
+
+- Keys are encrypted at rest (Fernet). The encryption secret is `DIQ_SECRET_KEY` if set, otherwise
+  `data/secret.key`, made on first use and readable by the owner only (in the git-ignored data
+  folder; losing it means entering the keys again). The API never returns a key, only its last four
+  characters.
+- **Test connection** lists the models the key can use: no tokens spent, no drawing data sent.
+- `drawingiq.ai.store.ask()` is the one call a pipeline step uses; it goes to the default model.
+  **Sending drawing data is off by default** and refused until it is switched on in Settings, once the
+  client has agreed. No pipeline step calls a model yet; **Try a prompt** sends text only.
+- API: `GET /settings/ai`, `PUT /settings/ai/providers/{provider}`, `POST …/{provider}/test`,
+  `PUT /settings/ai/default`, `PUT /settings/ai/policy`, `POST /settings/ai/try`.
+- A provider's "contributor" models (the provider trains on what is sent, e.g. `muse-spark-1.3-contributor`)
+  never receive drawing images, whatever the switch says.
+
+**Pilot (`services/core/scripts/ai_pilot.py`).** 242 crops of the hand-checked sheet 700-02, scored
+against the reference and the pipeline; dry run by default, `--run` sends, `--rescore` re-scores saved
+answers. Muse Spark 1.3 (2026-11-15, about 9 min, 10 s per crop): connectors 32/32 (pipeline 32/32),
+instrument tags 62/65 (63/65), line-number labels 59/72 (72/72: it reads the Roman class IV as "N"),
+valve tags 48/73 (15 of the misses read a neighbouring valve's tag). Not a replacement for the pipeline;
+a possible second opinion on connector direction and look-alike characters. The pilot also exposed a
+pipeline bug, now fixed: valve tag text kept the stroke reader's zero for the spec letter D (`VB-0`,
+`CS0`) although the parsed spec was repaired; tag text is now built from the repaired parts (375 tags
+across the project; 700-02 valve tags 73/73).
+
 ### Line numbers through the pipe network (Step 11)
 
 `pipeline/network.py`. Step 5 gave a line number only to the straight run a label lies along, so

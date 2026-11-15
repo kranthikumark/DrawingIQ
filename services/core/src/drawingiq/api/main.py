@@ -9,6 +9,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Quer
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from PIL import Image, ImageDraw, ImageFilter
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -901,3 +902,104 @@ def project_registers(project_id: uuid.UUID, db: DB):
     name = safe_filename(f"{p.name} P&ID registers {stamp}".strip()) + ".xlsx"
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------------------------------------------------------- settings: AI model providers
+
+class AIProviderUpdate(BaseModel):
+    api_key: str | None = None          # write-only: never returned
+    clear_key: bool = False
+    model: str | None = None
+    base_url: str | None = None
+    options: dict[str, str] | None = None
+    enabled: bool | None = None
+
+
+class AIPolicyUpdate(BaseModel):
+    allow_drawing_data: bool
+
+
+class AIDefaultUpdate(BaseModel):
+    provider: str | None
+
+
+class AIPrompt(BaseModel):
+    prompt: str
+    provider: str | None = None
+
+
+def _ai_settings(db: Session) -> dict[str, Any]:
+    from drawingiq.ai import store
+
+    d = store.default_provider(db)
+    return {"providers": store.all_public(db), "default": d.provider if d else None, "policy": store.policy(db)}
+
+
+@app.get("/settings/ai")
+def get_ai_settings(db: DB) -> dict[str, Any]:
+    """Configured AI providers (keys shown only as their last characters), the default and the data policy."""
+    return _ai_settings(db)
+
+
+@app.put("/settings/ai/providers/{provider}")
+def put_ai_provider(provider: str, body: AIProviderUpdate, db: DB) -> dict[str, Any]:
+    from drawingiq.ai import store
+
+    try:
+        store.update(db, provider, body.model_dump(exclude_unset=True))
+    except KeyError:
+        raise HTTPException(404, f"unknown provider {provider}") from None
+    db.commit()
+    return _ai_settings(db)
+
+
+@app.post("/settings/ai/providers/{provider}/test")
+def test_ai_provider(provider: str, db: DB) -> dict[str, Any]:
+    """Check the stored key by listing the provider's models. Sends no drawing data and spends no tokens."""
+    from drawingiq.ai import store
+
+    try:
+        store.test(db, provider)
+    except KeyError:
+        raise HTTPException(404, f"unknown provider {provider}") from None
+    db.commit()
+    return _ai_settings(db)
+
+
+@app.put("/settings/ai/default")
+def put_ai_default(body: AIDefaultUpdate, db: DB) -> dict[str, Any]:
+    from drawingiq.ai import store
+
+    try:
+        store.set_default(db, body.provider)
+    except KeyError:
+        raise HTTPException(404, f"unknown provider {body.provider}") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    db.commit()
+    return _ai_settings(db)
+
+
+@app.put("/settings/ai/policy")
+def put_ai_policy(body: AIPolicyUpdate, db: DB) -> dict[str, Any]:
+    from drawingiq.ai import store
+
+    store.set_policy(db, body.model_dump())
+    db.commit()
+    return _ai_settings(db)
+
+
+@app.post("/settings/ai/try")
+def try_ai(body: AIPrompt, db: DB) -> dict[str, Any]:
+    """A text-only prompt to the default model (or the one named), to check the setup end to end."""
+    from drawingiq.ai import store
+    from drawingiq.ai.providers import ProviderError
+
+    if not body.prompt.strip():
+        raise HTTPException(400, "write a prompt")
+    try:
+        return store.ask(db, body.prompt[:4000], provider=body.provider)
+    except ProviderError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
