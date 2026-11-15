@@ -1,18 +1,29 @@
 import hashlib
 import io
+import logging
 import uuid
 from collections import Counter, defaultdict
 from typing import Annotated, Any
 
 import pymupdf
-from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from drawingiq import packs
 from drawingiq.api import schemas as S
@@ -36,12 +47,44 @@ from drawingiq.worker import queue, tasks
 from drawingiq.worker.tasks import open_pdf
 
 app = FastAPI(title="DrawingIQ API", version="0.1.0")
+
+OPEN_PATHS = {"/health", "/auth/login", "/auth/logout", "/auth/me"}
+
+
+async def require_session(request: Request, call_next):
+    """Every route needs a signed-in user, except the health check and the sign-in routes."""
+    if get_settings().auth_required and request.method != "OPTIONS" and request.url.path not in OPEN_PATHS:
+        from drawingiq import auth
+        from drawingiq.db import SessionLocal
+
+        with SessionLocal() as s:
+            user = auth.read_token(s, request.cookies.get(auth.COOKIE))
+        if user is None:
+            return JSONResponse({"detail": "sign in required"}, status_code=401)
+    return await call_next(request)
+
+
+# added before CORS so that CORS wraps it: a 401 still carries the CORS headers the browser needs
+app.add_middleware(BaseHTTPMiddleware, dispatch=require_session)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origins,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("startup")
+def _seed_first_user() -> None:
+    from drawingiq import auth
+    from drawingiq.db import SessionLocal
+
+    try:
+        with SessionLocal() as s:
+            auth.seed_from_env(s)
+    except Exception:
+        logging.getLogger(__name__).warning("first user not created (run the migrations)", exc_info=True)
 
 DB = Annotated[Session, Depends(get_session)]
 DRAWING_KINDS = {PageKind.vector_text, PageKind.vector_outlined, PageKind.scanned}
@@ -1003,3 +1046,52 @@ def try_ai(body: AIPrompt, db: DB) -> dict[str, Any]:
         raise HTTPException(400, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
+
+
+
+# ---------------------------------------------------------------- sign-in
+
+class LoginBody(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/auth/login")
+def login(body: LoginBody, request: Request, db: DB) -> JSONResponse:
+    from drawingiq import auth
+
+    who = request.client.host if request.client else "unknown"
+    wait = auth.limiter.blocked(who)
+    if wait:
+        raise HTTPException(429, f"too many attempts; try again in {int(wait) + 1} s")
+    user = auth.find_user(db, body.email)
+    if user is None or not auth.verify_password(body.password, user.password_hash):
+        auth.limiter.fail(who)
+        raise HTTPException(401, "email or password is not right")
+    auth.limiter.clear(who)
+    auth.touch_login(db, user)
+    resp = JSONResponse({"email": user.email})
+    resp.set_cookie(auth.COOKIE, auth.make_token(user), max_age=get_settings().session_hours * 3600,
+                    httponly=True, samesite="lax", secure=get_settings().cookie_secure, path="/")
+    return resp
+
+
+@app.post("/auth/logout")
+def logout() -> JSONResponse:
+    from drawingiq import auth
+
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.COOKIE, path="/")
+    return resp
+
+
+@app.get("/auth/me")
+def me(request: Request, db: DB) -> dict[str, Any]:
+    from drawingiq import auth
+
+    user = auth.read_token(db, request.cookies.get(auth.COOKIE))
+    if user is None:
+        if not get_settings().auth_required:
+            return {"email": None, "auth_required": False}
+        raise HTTPException(401, "sign in required")
+    return {"email": user.email, "auth_required": get_settings().auth_required}

@@ -15,6 +15,7 @@ os.environ["DIQ_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ["DIQ_STORAGE_BACKEND"] = "local"
 os.environ["DIQ_STORAGE_DIR"] = str(_tmp / "files")
 os.environ["DIQ_JOBS_INLINE"] = "true"
+os.environ["DIQ_AUTH_REQUIRED"] = "false"       # test_auth.py turns sign-in on for its own tests
 
 SAMPLE_DIR = Path(os.environ["DIQ_SAMPLE_DIR"]) if os.environ.get("DIQ_SAMPLE_DIR") else None
 

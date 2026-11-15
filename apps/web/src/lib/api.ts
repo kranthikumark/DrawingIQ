@@ -461,7 +461,12 @@ export interface SheetSummary {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, init);
+  // the session cookie rides along; the API answers 401 when there is none
+  const res = await fetch(`${API_URL}${path}`, { ...init, credentials: "include" });
+  if (res.status === 401 && !path.startsWith("/auth/") && typeof window !== "undefined") {
+    const here = window.location.pathname + window.location.search;
+    if (!window.location.pathname.startsWith("/login")) window.location.href = `/login?next=${encodeURIComponent(here)}`;
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -477,6 +482,9 @@ function json<T = { ok: boolean }>(path: string, method: string, body: unknown):
 }
 
 export const api = {
+  login: (email: string, password: string) => json<{ email: string }>("/auth/login", "POST", { email, password }),
+  logout: () => json<{ ok: boolean }>("/auth/logout", "POST", {}),
+  me: () => request<{ email: string | null; auth_required: boolean }>("/auth/me"),
   projects: () => request<ProjectSummary[]>("/projects"),
   project: (id: string) => request<ProjectSummary>(`/projects/${id}`),
   createProject: (body: { name: string; client?: string }) =>

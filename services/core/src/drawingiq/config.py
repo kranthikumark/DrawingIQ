@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     s3_secret_key: str | None = None
 
     cors_origins: list[str] = ["http://localhost:3000"]
+    # sign-in: every API route except /health and /auth/* needs a session
+    auth_required: bool = True
+    session_hours: int = 12
+    cookie_secure: bool = False          # set true behind HTTPS
     max_upload_mb: int = 200
 
 

@@ -40,6 +40,12 @@ const SearchCtx = createContext<{ open: () => void }>({ open: () => {} });
 export const useSearch = () => useContext(SearchCtx);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname.startsWith("/login")) return <>{children}</>;      // the sign-in page stands alone
+  return <Workspace>{children}</Workspace>;
+}
+
+function Workspace({ children }: { children: React.ReactNode }) {
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -186,6 +192,7 @@ function Sidebar() {
           <Activity collapsed={collapsed} jobs={jobs} projects={projects} />
           <NavItem collapsed={collapsed} icon="settings" label="Settings" href="/settings" active={pathname === "/settings"} />
           <Help collapsed={collapsed} />
+          <SignOut collapsed={collapsed} />
           <NavItem collapsed={collapsed} icon={collapsed ? "expand" : "collapse"} label={collapsed ? "Expand" : "Collapse"} onClick={toggle} />
         </div>
       </aside>
@@ -397,6 +404,25 @@ function Help({ collapsed }: { collapsed: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+function SignOut({ collapsed }: { collapsed: boolean }) {
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 300_000 });
+  return (
+    <NavItem
+      collapsed={collapsed}
+      icon="signout"
+      label="Sign out"
+      hint={!collapsed && me.data?.email ? me.data.email.split("@")[0] : undefined}
+      onClick={async () => {
+        try {
+          await api.logout();
+        } finally {
+          window.location.href = "/login";
+        }
+      }}
+    />
   );
 }
 

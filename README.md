@@ -27,6 +27,24 @@ carried through each sheet's pipe network.
 | **Sheet viewer:** deep zoom (tiles rendered from the PDF up to 600 dpi) with every item boxed | |
 | **Review queue:** accept / correct / reject with keys, audit trail in `review_events`; counts and a DOCX section from accepted items | |
 
+### Sign-in
+
+The app opens on a sign-in page (`/login`); every API route except `/health` and `/auth/*` needs a
+session. Passwords are stored only as salted scrypt hashes. A session is a signed, HTTP-only,
+SameSite=Lax cookie that lasts 12 hours (`DIQ_SESSION_HOURS`); changing a password ends that user's
+sessions. Five wrong passwords in a minute from one address lock sign-in for that minute. Set
+`DIQ_COOKIE_SECURE=true` when serving over HTTPS.
+
+Create or reset a user (the password is read from `DIQ_NEW_PASSWORD`, or asked for; it is never
+written to a file):
+
+```bash
+uv run python -m drawingiq.auth set-password someone@example.com
+```
+
+On a fresh install, `DIQ_ADMIN_EMAIL` and `DIQ_ADMIN_PASSWORD` create the first user at start-up when
+there is none. `DIQ_AUTH_REQUIRED=false` turns sign-in off (the tests do this).
+
 ### AI model settings
 
 **Settings → AI models** (`/settings`) stores an API key per provider, tests it, and sets the default

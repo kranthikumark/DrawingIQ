@@ -52,6 +52,7 @@ export const Icon = {
   ),
   key: (p: P) => <Svg {...p}><circle cx="8" cy="15" r="4" /><path d="m11 12 8.5-8.5M16 7l2.5 2.5M14 9l2 2" /></Svg>,
   external: (p: P) => <Svg {...p}><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></Svg>,
+  signout: (p: P) => <Svg {...p}><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10" /></Svg>,
   collapse: (p: P) => <Svg {...p}><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M9.5 4v16M15.5 10l-2 2 2 2" /></Svg>,
   expand: (p: P) => <Svg {...p}><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M9.5 4v16M13.5 10l2 2-2 2" /></Svg>,
 };

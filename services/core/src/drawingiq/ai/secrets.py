@@ -47,3 +47,13 @@ def decrypt(token: str) -> str:
 def hint(plain: str) -> str:
     """What may be shown of a key: its last four characters."""
     return plain[-4:] if len(plain) >= 8 else ""
+
+
+def signing_key(purpose: str) -> bytes:
+    """A key for signing (sessions, ...), derived from the same secret so there is one thing to keep."""
+    import hashlib
+
+    _fernet()                                   # makes sure the secret exists
+    env = os.environ.get("DIQ_SECRET_KEY")
+    base = env.encode() if env else _key_file().read_bytes().strip()
+    return hashlib.sha256(purpose.encode() + b"\0" + base).digest()
